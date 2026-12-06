@@ -49,6 +49,14 @@ class PlayerSheetState internal constructor(private val scope: CoroutineScope) {
         scope.launch { position.animateTo(1f, Motion) }
     }
 
+    /**
+     * The system's back gesture, mid-swipe: the player follows it, part of the way down, as [progress] (0 to 1)
+     * runs. Finishing the gesture calls [close]; cancelling it calls [open], and the spring does the rest.
+     */
+    suspend fun scrub(progress: Float) {
+        position.snapTo((progress * 0.4f).coerceIn(0f, 0.4f))
+    }
+
     /** A finger moved it by [dy] pixels (down is positive). */
     fun dragBy(dy: Float) {
         scope.launch { position.snapTo((position.value + dy / height).coerceIn(0f, 1f)) }

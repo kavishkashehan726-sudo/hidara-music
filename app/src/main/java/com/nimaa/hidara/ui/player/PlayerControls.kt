@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -187,7 +188,7 @@ fun VolumeRow(modifier: Modifier = Modifier) {
 
 /** A round toggle for the bottom row and the queue: white disc and dark glyph when on. */
 @Composable
-fun PlayerToggle(icon: Int, label: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 40.dp) {
+fun PlayerToggle(icon: Int, label: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 40.dp, glow: Color? = null) {
     val fill by animateFloatAsState(if (on) 1f else 0f, tween(200), label = "fill")
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -196,6 +197,10 @@ fun PlayerToggle(icon: Int, label: String, on: Boolean, onClick: () -> Unit, mod
         modifier
             .size(size)
             .graphicsLayer { scaleX = s; scaleY = s }
+            .then(
+                // A soft halo around a switched-on toggle that stands for a mode (sound effects)
+                if (glow != null && fill > 0f) Modifier.shadow(14.dp * fill, CircleShape, ambientColor = glow, spotColor = glow) else Modifier,
+            )
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.92f * fill))
             .clickable(interaction, null, onClick = onClick),

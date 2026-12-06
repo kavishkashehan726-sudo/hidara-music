@@ -73,7 +73,10 @@ class HidaraApp : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
-        .components { add(OkHttpNetworkFetcherFactory(callFactory = { graph.http })) }
+        .components {
+            add(com.nimaa.hidara.ui.image.YouTubeThumbnails())
+            add(OkHttpNetworkFetcherFactory(callFactory = { graph.http }))
+        }
         .diskCache { DiskCache.Builder().directory(File(cacheDir, "images")).maxSizeBytes(200L * 1024 * 1024).build() }
         .crossfade(true)
         .build()

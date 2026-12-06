@@ -32,7 +32,15 @@ class Nav(private val controller: NavHostController, private val onOpenPlayer: (
         "category/$browseId?params=${android.net.Uri.encode(params.orEmpty())}&title=${android.net.Uri.encode(title)}",
     )
     fun openPlayer() = onOpenPlayer()
-    fun back() = controller.popBackStack()
+    /**
+     * One page back. A second press while the first is still sliding would pop the page underneath too, so
+     * while a page is in motion (not resumed) the press is ignored.
+     */
+    fun back(): Boolean {
+        val entry = controller.currentBackStackEntry ?: return false
+        if (entry.lifecycle.currentState != androidx.lifecycle.Lifecycle.State.RESUMED) return false
+        return controller.popBackStack()
+    }
 }
 
 val LocalNav = staticCompositionLocalOf<Nav> { error("No Nav") }

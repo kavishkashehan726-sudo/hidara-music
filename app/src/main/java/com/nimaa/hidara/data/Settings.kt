@@ -78,6 +78,8 @@ data class Prefs(
      * fewer animations. Starts on by itself on phones Android counts as low on memory.
      */
     val lowEnd: Boolean = false,
+    /** The "sound effects are here" hint on Now Playing has been shown. */
+    val fxHintSeen: Boolean = false,
 )
 
 class Settings(private val context: Context, scope: CoroutineScope) {
@@ -114,6 +116,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         val skipSilence = booleanPreferencesKey("skip_silence")
         val motionCovers = booleanPreferencesKey("motion_covers")
         val lowEnd = booleanPreferencesKey("low_end")
+        val fxHintSeen = booleanPreferencesKey("fx_hint_seen")
     }
 
     private inline fun <reified E : Enum<E>> Preferences.enum(key: Preferences.Key<String>, fallback: E): E =
@@ -147,6 +150,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             skipSilence = p[K.skipSilence] ?: d.skipSilence,
             motionCovers = p[K.motionCovers] ?: d.motionCovers,
             lowEnd = p[K.lowEnd] ?: lowEndPhone,
+            fxHintSeen = p[K.fxHintSeen] ?: d.fxHintSeen,
         )
     }
 
@@ -191,6 +195,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 p[K.skipSilence] = next.skipSilence
                 p[K.motionCovers] = next.motionCovers
                 p[K.lowEnd] = next.lowEnd
+                p[K.fxHintSeen] = next.fxHintSeen
             }
         }
     }

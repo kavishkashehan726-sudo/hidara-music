@@ -504,4 +504,8 @@
     <string name="set_lite">Lite mode</string>
     <string name="set_lite_body">For phones that lag. Plain backgrounds instead of glass, no moving covers, no glow on the lyrics and fewer animations.</string>
     <string name="set_lite_footer">Everything still works the same. It starts on by itself on phones with little memory.</string>
+    <string name="fx_title">Sound effects</string>
+    <string name="fx_off">Off</string>
+    <string name="fx_fine_tune">Fine-tune</string>
+    <string name="fx_hint">Sound effects are here</string>
 </resources>

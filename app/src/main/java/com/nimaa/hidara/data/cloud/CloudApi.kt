@@ -114,7 +114,9 @@ class CloudApi(http: OkHttpClient) {
         }
 
     private fun failure(status: Int, text: String): CloudException {
-        val message = runCatching { (json.parseToJsonElement(text) as JsonObject)["error"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+        val body = runCatching { json.parseToJsonElement(text) as JsonObject }.getOrNull()
+        // A rate limit says "rate_limited" in `error` and the plain words in `message`
+        val message = body?.get("message")?.jsonPrimitive?.contentOrNull ?: body?.get("error")?.jsonPrimitive?.contentOrNull
         return CloudException(message ?: "The account server answered $status.", status)
     }
 

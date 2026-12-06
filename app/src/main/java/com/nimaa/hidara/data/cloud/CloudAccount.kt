@@ -124,16 +124,30 @@ class CloudAccount(context: Context, private val api: CloudApi) {
     }
 
     private fun store(profile: Profile) {
-        prefs.edit()
-            .putString("profile", "${profile.id}\n${profile.email}\n${profile.name}\n${profile.bio.replace('\n', ' ')}\n${profile.ytmName.orEmpty()}\n${profile.avatarVersion}")
-            .apply()
+        // Kept as JSON: the old one-field-a-line form turned a bio's line breaks into spaces
+        val json = org.json.JSONObject()
+            .put("id", profile.id).put("email", profile.email).put("name", profile.name).put("bio", profile.bio)
+            .put("ytmName", profile.ytmName ?: org.json.JSONObject.NULL).put("avatarVersion", profile.avatarVersion)
+        prefs.edit().putString("profile", json.toString()).apply()
         _profile.value = profile
     }
 
     private fun readProfile(): Profile? {
-        val lines = prefs.getString("profile", null)?.split('\n') ?: return null
-        if (lines.size < 6 || !prefs.contains("token")) return null
-        return Profile(lines[0], lines[1], lines[2], lines[3], lines[4].ifEmpty { null }, lines[5].toIntOrNull() ?: 0)
+        val stored = prefs.getString("profile", null) ?: return null
+        if (!prefs.contains("token")) return null
+        return runCatching {
+            if (stored.startsWith("{")) {
+                val json = org.json.JSONObject(stored)
+                Profile(
+                    json.getString("id"), json.getString("email"), json.getString("name"), json.optString("bio"),
+                    if (json.isNull("ytmName")) null else json.optString("ytmName").ifEmpty { null }, json.optInt("avatarVersion"),
+                )
+            } else {
+                // Kept by 0.9.x: one field to a line
+                val lines = stored.split(Char(10))
+                Profile(lines[0], lines[1], lines[2], lines[3], lines[4].ifEmpty { null }, lines[5].toIntOrNull() ?: 0)
+            }
+        }.getOrNull()
     }
 
     private fun key(): SecretKey {

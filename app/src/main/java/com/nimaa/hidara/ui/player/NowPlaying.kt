@@ -97,6 +97,8 @@ import com.nimaa.hidara.data.model.Song
 import com.nimaa.hidara.graph
 import com.nimaa.hidara.player.PlayerHub
 import com.nimaa.hidara.ui.LocalNav
+import com.nimaa.hidara.ui.theme.hidara
+import androidx.compose.foundation.layout.offset
 import com.nimaa.hidara.ui.components.Cover
 import com.nimaa.hidara.ui.components.ExplicitBadge
 import com.nimaa.hidara.ui.components.MenuRow
@@ -203,7 +205,17 @@ fun NowPlaying(song: Song, sheet: PlayerSheetState) {
     }
     val deckAlpha by animateFloatAsState(if (mode != PlayerMode.Lyrics || controlsShown) 1f else 0f, tween(if (controlsShown) 260 else 700), label = "deck")
 
-    BackHandler(enabled = sheet.target == 0f) { if (mode != PlayerMode.Cover) mode = PlayerMode.Cover else sheet.close() }
+    // Lyrics and the queue first step back to the cover; from the cover, back is a gesture that the player follows
+    BackHandler(enabled = sheet.target == 0f && mode != PlayerMode.Cover) { mode = PlayerMode.Cover }
+    androidx.activity.compose.PredictiveBackHandler(enabled = sheet.target == 0f && mode == PlayerMode.Cover) { progress ->
+        try {
+            progress.collect { sheet.scrub(it.progress) }
+            sheet.close()
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            sheet.open()
+            throw e
+        }
+    }
     if (showSleep) SleepSheet { showSleep = false }
     if (showEffects) com.nimaa.hidara.ui.settings.EffectsSheet { showEffects = false }
     if (showMenu) {
@@ -667,7 +679,11 @@ private fun Deck(
     onTouch: () -> Unit,
 ) {
     val context = LocalContext.current
-    val player = context.graph.player
+    val graph = context.graph
+    val player = graph.player
+    val prefs by graph.settings.prefs.collectAsState()
+    var effects by remember { mutableStateOf(false) }
+    if (effects) EffectsQuickSheet(onDismiss = { effects = false })
     val now = rememberPosition(250)
     Column(Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onTouch)) {
         val (left, right) = times(now, duration)
@@ -694,6 +710,14 @@ private fun Deck(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PlayerToggle(R.drawable.ph_quotes_fill, stringResource(R.string.lyrics), mode == PlayerMode.Lyrics, { onMode(PlayerMode.Lyrics) })
+            Box(contentAlignment = Alignment.Center) {
+                PlayerToggle(
+                    R.drawable.ph_sliders_horizontal_fill, stringResource(R.string.fx_title), prefs.fxOn,
+                    { effects = true; graph.settings.update { copy(fxHintSeen = true) }; onTouch() },
+                    glow = hidara.accent,
+                )
+                if (!prefs.fxHintSeen) FxHint(onSeen = { graph.settings.update { copy(fxHintSeen = true) } })
+            }
             PlayerToggle(R.drawable.ph_broadcast, stringResource(R.string.output_picker), false, { openOutputPicker(context) })
             PlayerToggle(R.drawable.ph_list_bullets, stringResource(R.string.queue), mode == PlayerMode.Queue, { onMode(PlayerMode.Queue) })
         }
@@ -758,4 +782,28 @@ private fun Pill(text: String, onClick: () -> Unit) {
         text, style = MaterialTheme.typography.labelLarge, color = Color.Black,
         modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.9f)).bounceClick(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
     )
+}
+
+/** "Sound effects are here": once, over the button, fading away by itself after a few seconds or when it's tapped. */
+@Composable
+private fun FxHint(onSeen: () -> Unit) {
+    val appear = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(700)
+        appear.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow))
+        kotlinx.coroutines.delay(5_500)
+        appear.animateTo(0f, tween(400))
+        onSeen()
+    }
+    Box(
+        Modifier
+            .offset(y = (-52).dp)
+            .graphicsLayer { alpha = appear.value; translationY = (1f - appear.value) * 10.dp.toPx(); scaleX = 0.9f + 0.1f * appear.value; scaleY = 0.9f + 0.1f * appear.value }
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.94f))
+            .clickable(remember { MutableInteractionSource() }, null, onClick = onSeen)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(stringResource(R.string.fx_hint), style = MaterialTheme.typography.labelMedium, color = Color.Black, maxLines = 1, softWrap = false)
+    }
 }

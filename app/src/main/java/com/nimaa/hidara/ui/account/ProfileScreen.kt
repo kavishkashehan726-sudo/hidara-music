@@ -235,6 +235,14 @@ private fun Avatar(profile: Profile, busy: Boolean, onClick: () -> Unit) {
 
 private enum class Edit { Name, Bio, Password, SignOut, Delete }
 
+private const val BIO_MAX = 300
+
+/** The first [count] characters as a person counts them: an emoji is one, and is never cut in half. */
+private fun String.takeChars(count: Int): String {
+    if (codePointCount(0, length) <= count) return this
+    return substring(0, offsetByCodePoints(0, count))
+}
+
 @Composable
 private fun EditDialog(edit: Edit, me: Profile?, onDismiss: () -> Unit, onDone: () -> Unit) {
     val graph = LocalContext.current.graph
@@ -282,8 +290,8 @@ private fun EditDialog(edit: Edit, me: Profile?, onDismiss: () -> Unit, onDone: 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (edit) {
-                    Edit.Name -> Field(first, { first = it.take(40); problem = null }, stringResource(R.string.acc_name), R.drawable.ph_user_circle, capitalize = true, imeAction = ImeAction.Done)
-                    Edit.Bio -> Field(first, { first = it.take(160); problem = null }, stringResource(R.string.acc_bio), R.drawable.ph_pencil_simple, imeAction = ImeAction.Done, singleLine = false)
+                    Edit.Name -> Field(first, { first = it.takeChars(40); problem = null }, stringResource(R.string.acc_name), R.drawable.ph_user_circle, capitalize = true, imeAction = ImeAction.Done)
+                    Edit.Bio -> Field(first, { first = it.takeChars(BIO_MAX); problem = null }, stringResource(R.string.acc_bio), R.drawable.ph_pencil_simple, imeAction = ImeAction.Done, singleLine = false)
                     Edit.Password -> {
                         Field(first, { first = it; problem = null }, stringResource(R.string.acc_password_current), R.drawable.ph_lock_simple, password = true)
                         Field(second, { second = it; problem = null }, stringResource(R.string.acc_password_new), R.drawable.ph_lock_simple, password = true, hint = stringResource(R.string.acc_password_hint), imeAction = ImeAction.Done)
