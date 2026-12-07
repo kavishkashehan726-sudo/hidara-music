@@ -143,6 +143,9 @@ fun EffectsControls() {
             Knob(stringResource(R.string.fx_drive), fx.drive, 0f..1f, stringResource(R.string.fx_percent, (fx.drive * 100).roundToInt())) {
                 change(fx.copy(drive = (it * 100).roundToInt() / 100f))
             }
+            Knob(stringResource(R.string.fx_space), fx.space, 0f..1f, stringResource(R.string.fx_percent, (fx.space * 100).roundToInt())) {
+                change(fx.copy(space = (it * 100).roundToInt() / 100f))
+            }
             Knob(stringResource(R.string.fx_widen), prefs.widen / 100f, 0f..1f, stringResource(R.string.fx_percent, prefs.widen)) {
                 set { copy(widen = (it * 100).roundToInt()) }
             }

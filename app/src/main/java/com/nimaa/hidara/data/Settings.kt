@@ -71,6 +71,8 @@ data class Prefs(
     val playerStyle: String = "Classic",
     /** Skip the silent parts of songs (long gaps, quiet intros). */
     val skipSilence: Boolean = false,
+    /** Float output: 24-bit files keep their full resolution (speed, pitch and silence skipping are off). */
+    val hiResOutput: Boolean = false,
     /** Play an album's moving cover in Now Playing when it has one. */
     val motionCovers: Boolean = true,
     /**
@@ -114,6 +116,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         val autoUpdate = booleanPreferencesKey("auto_update")
         val playerStyle = stringPreferencesKey("player_style")
         val skipSilence = booleanPreferencesKey("skip_silence")
+        val hiResOutput = booleanPreferencesKey("hires_output")
         val motionCovers = booleanPreferencesKey("motion_covers")
         val lowEnd = booleanPreferencesKey("low_end")
         val fxHintSeen = booleanPreferencesKey("fx_hint_seen")
@@ -148,6 +151,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             autoUpdate = p[K.autoUpdate] ?: d.autoUpdate,
             playerStyle = p[K.playerStyle] ?: d.playerStyle,
             skipSilence = p[K.skipSilence] ?: d.skipSilence,
+            hiResOutput = p[K.hiResOutput] ?: d.hiResOutput,
             motionCovers = p[K.motionCovers] ?: d.motionCovers,
             lowEnd = p[K.lowEnd] ?: lowEndPhone,
             fxHintSeen = p[K.fxHintSeen] ?: d.fxHintSeen,
@@ -193,6 +197,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 p[K.autoUpdate] = next.autoUpdate
                 p[K.playerStyle] = next.playerStyle
                 p[K.skipSilence] = next.skipSilence
+                p[K.hiResOutput] = next.hiResOutput
                 p[K.motionCovers] = next.motionCovers
                 p[K.lowEnd] = next.lowEnd
                 p[K.fxHintSeen] = next.fxHintSeen

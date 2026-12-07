@@ -47,6 +47,9 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -82,6 +85,7 @@ class PlaybackService : MediaSessionService() {
     private val preloader by lazy { Preloader(this, scope, { player }, graph.streams, graph.dataSources) }
     private val tap = BeatTap()
     private val fx = FxProcessor()
+    private val hiResInput = HiResInput()
     private var effects: AudioEffects? = null
 
     /** The song being listened to and how much of it has been heard. */
@@ -102,12 +106,17 @@ class PlaybackService : MediaSessionService() {
 
     private val prefs: Prefs get() = graph.settings.prefs.value
 
-    override fun onCreate() {
-        super.onCreate()
+    /**
+     * The player. [hiRes] turns on float output: decoders hand over full-resolution samples and
+     * 24-bit files reach the speaker (or a USB DAC) intact; Media3 then skips its own speed,
+     * pitch and silence stages, which only run on 16-bit audio.
+     */
+    private fun buildPlayer(hiRes: Boolean): ExoPlayer {
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(fx, TeeAudioProcessor(tap)))
+                    .setAudioProcessors(arrayOf(hiResInput, fx, TeeAudioProcessor(tap)))
+                    .setEnableFloatOutput(hiRes)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
         }
@@ -115,7 +124,7 @@ class PlaybackService : MediaSessionService() {
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(30_000, 90_000, 1_500, 4_000)
             .build()
-        player = ExoPlayer.Builder(this, renderers)
+        return ExoPlayer.Builder(this, renderers)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(graph.dataSources))
             .setAudioAttributes(
@@ -125,12 +134,46 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-        player.addListener(listener)
+            .also { p ->
+                p.addListener(listener)
+                p.addAnalyticsListener(formats)
+                // Audio only: a fallback stream can be a music video file, and its picture is never shown
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                    .build()
+            }
+    }
+
+    /** Hi-res output switched in Settings: a new player picks up the queue where the old one was. */
+    private fun rebuildPlayer(hiRes: Boolean) {
+        val old = player
+        val items = (0 until old.mediaItemCount).map(old::getMediaItemAt)
+        val index = old.currentMediaItemIndex
+        val position = old.currentPosition
+        val playWhenReady = old.playWhenReady
+        val repeat = old.repeatMode
+        val shuffle = old.shuffleModeEnabled
+        old.removeListener(listener)
+        old.release()
+        player = buildPlayer(hiRes)
+        session.player = player
+        player.repeatMode = repeat
+        player.shuffleModeEnabled = shuffle
+        player.pauseAtEndOfMediaItems = PlayerHub.sleepAtSongEnd.value
+        applyEffects(prefs)
+        applyVolume()
+        if (items.isNotEmpty()) {
+            player.setMediaItems(items, index.coerceIn(0, items.size - 1), position)
+            player.prepare()
+            player.playWhenReady = playWhenReady
+        }
+        refreshButtons()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        player = buildPlayer(prefs.hiResOutput)
         current = java.lang.ref.WeakReference(this)
-        // Audio only: a fallback stream can be a music video file, and its picture is never shown
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
-            .build()
 
         val open = PendingIntent.getActivity(
             this, 0,
@@ -148,6 +191,9 @@ class PlaybackService : MediaSessionService() {
         scope.launch { restoreQueue() }
         scope.launch { graph.library.likedIds.collectLatest { liked = it; refreshButtons() } }
         scope.launch { graph.settings.prefs.collectLatest(::applyEffects) }
+        scope.launch {
+            graph.settings.prefs.map { it.hiResOutput }.distinctUntilChanged().drop(1).collect(::rebuildPlayer)
+        }
         scope.launch { PlayerHub.sleepAtSongEnd.collectLatest { player.pauseAtEndOfMediaItems = it } }
         scope.launch { tick() }
         scope.launch { fadeLoop() }
@@ -319,6 +365,62 @@ class PlaybackService : MediaSessionService() {
     }
 
     @Volatile private var liked: Set<String> = emptySet()
+
+    private var inputFormat: androidx.media3.common.Format? = null
+    private var outputEncoding: Int? = null
+    private var outputRate: Int? = null
+
+    /** The decoder's input and the speaker's output, for the quality badge. */
+    private val formats = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        override fun onAudioInputFormatChanged(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            format: androidx.media3.common.Format,
+            decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+        ) {
+            inputFormat = format
+            publishQuality()
+        }
+
+        override fun onAudioTrackInitialized(
+            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+            audioTrackConfig: AudioSink.AudioTrackConfig,
+        ) {
+            outputEncoding = audioTrackConfig.encoding
+            outputRate = audioTrackConfig.sampleRate
+            publishQuality()
+        }
+    }
+
+    private fun publishQuality() {
+        val input = inputFormat ?: return
+        val id = player.currentMediaItem?.mediaId
+        PlayerHub.quality.value = AudioQuality.of(
+            input, outputEncoding, outputRate,
+            knownKbps = id?.let { graph.streams.known(it)?.bitrate }?.takeIf { it > 0 },
+            spatial = spatialized(input),
+        )
+    }
+
+    /** Android 13+ spatial audio, when the phone and the headphones really are spatializing this. */
+    private fun spatialized(format: androidx.media3.common.Format): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return false
+        val spatializer = getSystemService(android.media.AudioManager::class.java)?.spatializer ?: return false
+        if (!spatializer.isAvailable || !spatializer.isEnabled) return false
+        val channels = format.channelCount.takeIf { it > 0 } ?: 2
+        val mask = when (channels) {
+            1 -> android.media.AudioFormat.CHANNEL_OUT_MONO
+            2 -> android.media.AudioFormat.CHANNEL_OUT_STEREO
+            6 -> android.media.AudioFormat.CHANNEL_OUT_5POINT1
+            8 -> android.media.AudioFormat.CHANNEL_OUT_7POINT1_SURROUND
+            else -> return false
+        }
+        val attrs = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+        val af = android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(mask).build()
+        return runCatching { spatializer.canBeSpatialized(attrs, af) }.getOrDefault(false)
+    }
 
     /** A button on the home-screen widget. */
     fun fromWidget(action: String) {

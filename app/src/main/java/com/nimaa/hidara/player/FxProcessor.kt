@@ -16,10 +16,11 @@ import kotlin.math.tanh
 /**
  * The sound effects, the same chain as the desktop app's (features/player/fx.ts):
  * a 10-band equalizer (31 Hz to 16 kHz, shelves at the ends), a bass shelf at
- * 90 Hz, soft drive, and a reverb with a generated room. Speed and pitch are
- * done by Media3's own Sonic stage after this one.
+ * 90 Hz, soft drive, and a reverb with a generated room. Android adds Space:
+ * the stereo picture widened and slowly carried round the head. Speed and
+ * pitch are done by Media3's own Sonic stage after this one.
  *
- * Works on 16-bit PCM, any channel count, in floating point inside.
+ * Works on 16-bit or float PCM (hi-res output), any channel count, in floating point inside.
  */
 @UnstableApi
 class FxProcessor : BaseAudioProcessor() {
@@ -39,7 +40,8 @@ class FxProcessor : BaseAudioProcessor() {
     private var applied = FxSettings.FLAT
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        val encoding = inputAudioFormat.encoding
+        if (encoding != C.ENCODING_PCM_16BIT && encoding != C.ENCODING_PCM_FLOAT) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         return inputAudioFormat
     }
 
@@ -49,6 +51,8 @@ class FxProcessor : BaseAudioProcessor() {
         eq = Array(channels) { Array(BANDS.size) { Biquad() } }
         bass = Array(channels) { Biquad() }
         reverb = Array(channels) { ch -> Reverb(sampleRate, spread = ch * 23) }
+        lag.fill(0.0)
+        lagAt = 0
         dirty = true
     }
 
@@ -91,27 +95,80 @@ class FxProcessor : BaseAudioProcessor() {
         // Drive: tanh soft clipping, gain matched so quiet parts stay level
         val driveGain = 1f + s.drive * 8f
         val driveNorm = if (s.drive > 0f) 1f / tanh(driveGain.toDouble()).toFloat() else 1f
-        var ch = 0
-        while (input.remaining() >= 2) {
-            val sample = input.short
-            if (passThrough) {
-                out.putShort(sample)
-            } else {
-                var x = sample / 32768.0
-                if (eqOn) for (filter in eq[ch]) x = filter.process(x)
-                if (s.bass != 0f) x = bass[ch].process(x)
-                if (s.drive > 0f) x = tanh(x * driveGain) * driveNorm
-                if (s.reverb > 0f) x = x * dry + reverb[ch].process(x) * wet
-                val clipped = (x * 32768.0).coerceIn(-32768.0, 32767.0)
-                out.putShort(clipped.toInt().toShort())
+        val float = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
+        out.order(ByteOrder.nativeOrder())
+        val sampleBytes = if (float) 4 else 2
+        val frameBytes = sampleBytes * channels
+        val space = s.space > 0f && channels == 2
+        val frame = DoubleArray(channels)
+        if (passThrough) {
+            while (input.remaining() >= sampleBytes) if (float) out.putFloat(input.float) else out.putShort(input.short)
+        } else {
+            while (input.remaining() >= frameBytes) {
+                for (ch in 0 until channels) {
+                    var x = if (float) input.float.toDouble() else input.short / 32768.0
+                    if (eqOn) for (filter in eq[ch]) x = filter.process(x)
+                    if (s.bass != 0f) x = bass[ch].process(x)
+                    if (s.drive > 0f) x = tanh(x * driveGain) * driveNorm
+                    if (s.reverb > 0f) x = x * dry + reverb[ch].process(x) * wet
+                    frame[ch] = x
+                }
+                if (space) spatial(frame, s.space)
+                for (x in frame) {
+                    if (float) {
+                        out.putFloat(x.coerceIn(-1.0, 1.0).toFloat())
+                    } else {
+                        out.putShort((x * 32768.0).coerceIn(-32768.0, 32767.0).toInt().toShort())
+                    }
+                }
             }
-            ch = (ch + 1) % channels
+            // A part frame left over (never in practice) goes through untouched
+            while (input.remaining() >= sampleBytes) if (float) out.putFloat(input.float) else out.putShort(input.short)
         }
         out.flip()
     }
 
+    private var orbit = 0.0
+    private val lag = DoubleArray(SPACE_LAG_MAX + 1)
+    private var lagAt = 0
+
+    /**
+     * Space: mid/side widening, then the sound slowly circling the head (about one turn
+     * every 14 s): the far ear gets it a touch quieter and up to 0.5 ms later, which is
+     * what the ear reads as direction. Power stays level, so nothing gets louder.
+     */
+    private fun spatial(frame: DoubleArray, amount: Float) {
+        val a = amount.toDouble()
+        val mid = (frame[0] + frame[1]) * 0.5
+        val side = (frame[0] - frame[1]) * 0.5 * (1.0 + a * 0.9)
+        var l = mid + side
+        var r = mid - side
+        orbit += 2 * PI * ORBIT_HZ / sampleRate
+        if (orbit > 2 * PI) orbit -= 2 * PI
+        val pan = sin(orbit) * a * 0.55
+        // Equal-power pan around the centre
+        val gl = sqrt(1.0 - pan)
+        val gr = sqrt(1.0 + pan)
+        l *= gl
+        r *= gr
+        // The far ear hears it a little later: delay one side by up to half a millisecond
+        val maxLag = minOf(SPACE_LAG_MAX, (sampleRate * 0.0005).toInt())
+        val delay = (kotlin.math.abs(pan) / 0.55 * maxLag).toInt()
+        val far = if (pan > 0) l else r
+        lag[lagAt] = far
+        val delayed = lag[(lagAt - delay + lag.size) % lag.size]
+        lagAt = (lagAt + 1) % lag.size
+        if (pan > 0) l = delayed else r = delayed
+        frame[0] = l * SPACE_TRIM
+        frame[1] = r * SPACE_TRIM
+    }
+
     companion object {
         val BANDS = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
+        private const val ORBIT_HZ = 0.07
+        private const val SPACE_LAG_MAX = 48
+        /** Widening adds a little level on wide mixes; this takes it back. */
+        private const val SPACE_TRIM = 0.89
     }
 }
 
@@ -237,14 +294,16 @@ data class FxSettings(
     val bass: Float = 0f,
     /** Soft distortion, 0..1. */
     val drive: Float = 0f,
+    /** Space (Android): widening and the sound circling the head, 0..1. */
+    val space: Float = 0f,
 ) {
-    val isFlat: Boolean get() = eq.all { it == 0f } && reverb == 0f && bass == 0f && drive == 0f
+    val isFlat: Boolean get() = eq.all { it == 0f } && reverb == 0f && bass == 0f && drive == 0f && space == 0f
 
     /** Media3 speed and pitch: a rate change resamples (pitch follows), speed keeps pitch. */
     val playbackSpeed: Float get() = speed * rate
     val playbackPitch: Float get() = rate * 2f.pow(pitch / 12f)
 
-    fun encode(): String = (eq + listOf(rate, speed, pitch, reverb, bass, drive)).joinToString(",")
+    fun encode(): String = (eq + listOf(rate, speed, pitch, reverb, bass, drive, space)).joinToString(",")
 
     companion object {
         val FLAT = FxSettings()
@@ -252,7 +311,7 @@ data class FxSettings(
         fun decode(text: String): FxSettings {
             val v = text.split(',').mapNotNull { it.trim().toFloatOrNull() }
             if (v.size < 16) return FLAT
-            return FxSettings(v.take(10), v[10], v[11], v[12], v[13], v[14], v[15])
+            return FxSettings(v.take(10), v[10], v[11], v[12], v[13], v[14], v[15], v.getOrElse(16) { 0f }.coerceIn(0f, 1f))
         }
     }
 }
@@ -268,4 +327,5 @@ enum class FxPreset(val label: String, val settings: FxSettings) {
     Rock("Rock", FxSettings(eq = listOf(4f, 3f, 2f, 0f, -1f, -1f, 0f, 2f, 3f, 4f))),
     LoFi("Lo-fi", FxSettings(rate = 0.95f, drive = 0.12f, eq = listOf(2f, 2f, 1f, 0f, -1f, -2f, -4f, -6f, -8f, -10f))),
     Hall("Concert hall", FxSettings(reverb = 0.7f, eq = listOf(1f, 1f, 0f, 0f, 0f, 0f, 0f, 1f, 1f, 0f))),
+    Spatial("Spatial", FxSettings(space = 0.8f, reverb = 0.2f, eq = listOf(1f, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 2f, 2f))),
 }

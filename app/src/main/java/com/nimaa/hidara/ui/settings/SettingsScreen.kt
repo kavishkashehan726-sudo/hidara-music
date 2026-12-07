@@ -256,6 +256,9 @@ fun SettingsScreen() {
         item(key = "sound") {
             GroupedSection(header = stringResource(R.string.set_sound)) {
                 GroupRow(stringResource(R.string.set_equalizer), icon = R.drawable.ph_equalizer_fill, iconColor = Tints.indigo, subtitle = stringResource(R.string.set_equalizer_body), chevron = true, onClick = nav::effects)
+                GroupRow(stringResource(R.string.set_hires), icon = R.drawable.ph_waveform_fill, iconColor = Tints.green, subtitle = stringResource(R.string.set_hires_body)) {
+                    IosSwitch(prefs.hiResOutput, { v -> set { copy(hiResOutput = v) } })
+                }
                 GroupRow(stringResource(R.string.set_haptics), icon = R.drawable.ph_headphones_fill, iconColor = Tints.teal, subtitle = stringResource(R.string.set_haptics_body)) {
                     IosSwitch(prefs.haptics, { v -> set { copy(haptics = v) } })
                 }

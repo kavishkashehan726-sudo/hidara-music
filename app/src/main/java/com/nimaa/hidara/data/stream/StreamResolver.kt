@@ -194,6 +194,9 @@ class StreamResolver(
     fun cached(videoId: String): ResolvedStream? =
         cache[videoId]?.takeIf { it.expiresAt - System.currentTimeMillis() > MARGIN_MS }
 
+    /** The stream last found for a song, if it's still known. */
+    fun known(videoId: String): ResolvedStream? = cache[videoId]
+
     fun forget(videoId: String) {
         cache.remove(videoId)
     }

@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -692,7 +693,13 @@ private fun Deck(
             onSeek = { player.seekTo((it * duration).toLong()); onTouch() },
             left = left,
             right = right,
-            middle = { sleepLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.soft, maxLines = 1) } },
+            middle = {
+                if (sleepLabel != null) {
+                    Text(sleepLabel, style = MaterialTheme.typography.labelMedium, color = Ink.soft, maxLines = 1)
+                } else {
+                    QualityBadge()
+                }
+            },
         )
         Row(
             Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -806,4 +813,21 @@ private fun FxHint(onSeen: () -> Unit) {
     ) {
         Text(stringResource(R.string.fx_hint), style = MaterialTheme.typography.labelMedium, color = Color.Black, maxLines = 1, softWrap = false)
     }
+}
+
+/** The real format playing: codec, bitrate or bit depth, sample rate, and Atmos or Spatial when true. */
+@Composable
+private fun QualityBadge() {
+    val quality by com.nimaa.hidara.player.PlayerHub.quality.collectAsState()
+    val label = quality?.label ?: return
+    val special = quality?.let { it.atmos || it.spatial || (it.bits ?: 0) > 16 } == true
+    Text(
+        label,
+        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = androidx.compose.ui.unit.TextUnit(0.6f, androidx.compose.ui.unit.TextUnitType.Sp)),
+        color = if (special) Ink.full else Ink.soft,
+        maxLines = 1,
+        modifier = Modifier
+            .border(0.5.dp, if (special) Ink.soft else Ink.faint, RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
 }

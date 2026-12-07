@@ -295,6 +295,9 @@
     <string name="fx_bass">Bass boost</string>
     <string name="fx_bass_value">+%1$s dB</string>
     <string name="fx_drive">Drive</string>
+    <string name="fx_space">Space</string>
+    <string name="set_hires">Hi-res output</string>
+    <string name="set_hires_body">24-bit FLAC, ALAC and WAV files play at full resolution, also to a USB DAC. Speed, pitch and skipping silence are off while it\'s on.</string>
     <string name="fx_widen">Stereo width</string>
     <string name="fx_percent">%1$d%%</string>
     <string name="fx_chip">Effects</string>
