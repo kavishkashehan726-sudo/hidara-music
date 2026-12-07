@@ -51,8 +51,7 @@ class FxProcessor : BaseAudioProcessor() {
         eq = Array(channels) { Array(BANDS.size) { Biquad() } }
         bass = Array(channels) { Biquad() }
         reverb = Array(channels) { ch -> Reverb(sampleRate, spread = ch * 23) }
-        lag.fill(0.0)
-        lagAt = 0
+        orbit = if (channels == 2) Orbit8D(sampleRate) else null
         dirty = true
     }
 
@@ -60,6 +59,7 @@ class FxProcessor : BaseAudioProcessor() {
         eq = emptyArray()
         bass = emptyArray()
         reverb = emptyArray()
+        orbit = null
     }
 
     private fun retune() {
@@ -99,9 +99,12 @@ class FxProcessor : BaseAudioProcessor() {
         out.order(ByteOrder.nativeOrder())
         val sampleBytes = if (float) 4 else 2
         val frameBytes = sampleBytes * channels
-        val space = s.space > 0f && channels == 2
+        val orbit = orbit
+        val turning = orbit != null && (s.orbit > 0f || orbit.busy)
+        orbit?.set(s)
         val frame = DoubleArray(channels)
-        if (passThrough) {
+        val room = DoubleArray(channels)
+        if (passThrough && !turning) {
             while (input.remaining() >= sampleBytes) if (float) out.putFloat(input.float) else out.putShort(input.short)
         } else {
             while (input.remaining() >= frameBytes) {
@@ -110,10 +113,12 @@ class FxProcessor : BaseAudioProcessor() {
                     if (eqOn) for (filter in eq[ch]) x = filter.process(x)
                     if (s.bass != 0f) x = bass[ch].process(x)
                     if (s.drive > 0f) x = tanh(x * driveGain) * driveNorm
-                    if (s.reverb > 0f) x = x * dry + reverb[ch].process(x) * wet
-                    frame[ch] = x
+                    // The reverb stays still around the song while 8D carries the song itself
+                    room[ch] = if (s.reverb > 0f) reverb[ch].process(x) * wet else 0.0
+                    frame[ch] = if (s.reverb > 0f) x * dry else x
                 }
-                if (space) spatial(frame, s.space)
+                if (turning) orbit?.process(frame)
+                for (ch in 0 until channels) frame[ch] += room[ch]
                 for (x in frame) {
                     if (float) {
                         out.putFloat(x.coerceIn(-1.0, 1.0).toFloat())
@@ -128,47 +133,11 @@ class FxProcessor : BaseAudioProcessor() {
         out.flip()
     }
 
-    private var orbit = 0.0
-    private val lag = DoubleArray(SPACE_LAG_MAX + 1)
-    private var lagAt = 0
-
-    /**
-     * Space: mid/side widening, then the sound slowly circling the head (about one turn
-     * every 14 s): the far ear gets it a touch quieter and up to 0.5 ms later, which is
-     * what the ear reads as direction. Power stays level, so nothing gets louder.
-     */
-    private fun spatial(frame: DoubleArray, amount: Float) {
-        val a = amount.toDouble()
-        val mid = (frame[0] + frame[1]) * 0.5
-        val side = (frame[0] - frame[1]) * 0.5 * (1.0 + a * 0.9)
-        var l = mid + side
-        var r = mid - side
-        orbit += 2 * PI * ORBIT_HZ / sampleRate
-        if (orbit > 2 * PI) orbit -= 2 * PI
-        val pan = sin(orbit) * a * 0.55
-        // Equal-power pan around the centre
-        val gl = sqrt(1.0 - pan)
-        val gr = sqrt(1.0 + pan)
-        l *= gl
-        r *= gr
-        // The far ear hears it a little later: delay one side by up to half a millisecond
-        val maxLag = minOf(SPACE_LAG_MAX, (sampleRate * 0.0005).toInt())
-        val delay = (kotlin.math.abs(pan) / 0.55 * maxLag).toInt()
-        val far = if (pan > 0) l else r
-        lag[lagAt] = far
-        val delayed = lag[(lagAt - delay + lag.size) % lag.size]
-        lagAt = (lagAt + 1) % lag.size
-        if (pan > 0) l = delayed else r = delayed
-        frame[0] = l * SPACE_TRIM
-        frame[1] = r * SPACE_TRIM
-    }
+    /** 8D, made for stereo; built when the format is known. */
+    private var orbit: Orbit8D? = null
 
     companion object {
         val BANDS = listOf(31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
-        private const val ORBIT_HZ = 0.07
-        private const val SPACE_LAG_MAX = 48
-        /** Widening adds a little level on wide mixes; this takes it back. */
-        private const val SPACE_TRIM = 0.89
     }
 }
 
@@ -294,16 +263,34 @@ data class FxSettings(
     val bass: Float = 0f,
     /** Soft distortion, 0..1. */
     val drive: Float = 0f,
-    /** Space (Android): widening and the sound circling the head, 0..1. */
-    val space: Float = 0f,
+    /** 8D: how much of the song goes round the head, 0..1. */
+    val orbit: Float = 0f,
+    /** 8D: turns a minute, 2..15. */
+    val orbitRpm: Float = 6f,
+    /** 8D: 0 round the head, 1 ear to ear through the front. */
+    val orbitPath: Int = 0,
+    /** 8D: how far it rises and dips, 0..1. */
+    val orbitHeight: Float = 0f,
+    /** 8D: bass under 120 Hz stays in the middle. */
+    val orbitBass: Boolean = true,
+    /** 8D: turns the other way. */
+    val orbitReverse: Boolean = false,
+    /** 8D: the still room it moves in, 0..1. */
+    val orbitRoom: Float = 0.5f,
 ) {
-    val isFlat: Boolean get() = eq.all { it == 0f } && reverb == 0f && bass == 0f && drive == 0f && space == 0f
+    val isFlat: Boolean get() = eq.all { it == 0f } && reverb == 0f && bass == 0f && drive == 0f && orbit == 0f
 
     /** Media3 speed and pitch: a rate change resamples (pitch follows), speed keeps pitch. */
     val playbackSpeed: Float get() = speed * rate
     val playbackPitch: Float get() = rate * 2f.pow(pitch / 12f)
 
-    fun encode(): String = (eq + listOf(rate, speed, pitch, reverb, bass, drive, space)).joinToString(",")
+    /** Slot 16 was the old Space amount; it stays so older builds still read the rest. */
+    fun encode(): String = (
+        eq + listOf(
+            rate, speed, pitch, reverb, bass, drive, 0f,
+            orbit, orbitRpm, orbitPath.toFloat(), orbitHeight, if (orbitBass) 1f else 0f, if (orbitReverse) 1f else 0f, orbitRoom,
+        )
+        ).joinToString(",")
 
     companion object {
         val FLAT = FxSettings()
@@ -311,7 +298,20 @@ data class FxSettings(
         fun decode(text: String): FxSettings {
             val v = text.split(',').mapNotNull { it.trim().toFloatOrNull() }
             if (v.size < 16) return FLAT
-            return FxSettings(v.take(10), v[10], v[11], v[12], v[13], v[14], v[15], v.getOrElse(16) { 0f }.coerceIn(0f, 1f))
+            val base = FxSettings(v.take(10), v[10], v[11], v[12], v[13], v[14], v[15])
+            if (v.size < 24) {
+                // Before 8D: the old Space effect becomes 8D at the same amount
+                return base.copy(orbit = v.getOrElse(16) { 0f }.coerceIn(0f, 1f))
+            }
+            return base.copy(
+                orbit = v[17].coerceIn(0f, 1f),
+                orbitRpm = v[18].coerceIn(2f, 15f),
+                orbitPath = v[19].toInt().coerceIn(0, 1),
+                orbitHeight = v[20].coerceIn(0f, 1f),
+                orbitBass = v[21] != 0f,
+                orbitReverse = v[22] != 0f,
+                orbitRoom = v[23].coerceIn(0f, 1f),
+            )
         }
     }
 }
@@ -327,5 +327,5 @@ enum class FxPreset(val label: String, val settings: FxSettings) {
     Rock("Rock", FxSettings(eq = listOf(4f, 3f, 2f, 0f, -1f, -1f, 0f, 2f, 3f, 4f))),
     LoFi("Lo-fi", FxSettings(rate = 0.95f, drive = 0.12f, eq = listOf(2f, 2f, 1f, 0f, -1f, -2f, -4f, -6f, -8f, -10f))),
     Hall("Concert hall", FxSettings(reverb = 0.7f, eq = listOf(1f, 1f, 0f, 0f, 0f, 0f, 0f, 1f, 1f, 0f))),
-    Spatial("Spatial", FxSettings(space = 0.8f, reverb = 0.2f, eq = listOf(1f, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 2f, 2f))),
+    EightD("8D", FxSettings(orbit = 1f, orbitHeight = 0.3f, reverb = 0.14f, eq = listOf(1f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 1f))),
 }

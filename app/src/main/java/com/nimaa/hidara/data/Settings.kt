@@ -167,7 +167,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             ytmCountElsewhere = p[K.ytmCountElsewhere] ?: d.ytmCountElsewhere,
             ytmSyncLikes = p[K.ytmSyncLikes] ?: d.ytmSyncLikes,
             fxOn = p[K.fxOn] ?: d.fxOn,
-            fxPreset = p[K.fxPreset] ?: d.fxPreset,
+            fxPreset = (p[K.fxPreset] ?: d.fxPreset).let { if (it == "Spatial") "8D" else it },
             fx = p[K.fx] ?: d.fx,
             widen = p[K.widen] ?: d.widen,
             onboarded = p[K.onboarded] ?: d.onboarded,

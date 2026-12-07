@@ -229,7 +229,7 @@ fun NowPlaying(song: Song, sheet: PlayerSheetState) {
         }
     }
     if (showSleep) SleepSheet { showSleep = false }
-    if (showEffects) com.nimaa.hidara.ui.settings.EffectsSheet { showEffects = false }
+    if (showEffects) SoundSheet { showEffects = false }
     if (showMenu) {
         SongMenu(song, onDismiss = { showMenu = false }) { close ->
             MenuRow(R.drawable.ph_moon, stringResource(R.string.sleep_title)) { close(); showSleep = true }
@@ -710,7 +710,7 @@ private fun Deck(
     val player = graph.player
     val prefs by graph.settings.prefs.collectAsState()
     var effects by remember { mutableStateOf(false) }
-    if (effects) EffectsQuickSheet(onDismiss = { effects = false })
+    if (effects) SoundSheet(onDismiss = { effects = false })
     val now = rememberPosition(250)
     val song by player.current.collectAsState()
     var bestPart by remember { mutableStateOf<Long?>(null) }

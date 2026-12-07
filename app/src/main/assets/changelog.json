@@ -5,6 +5,16 @@
     "items": [
       {
         "kind": "new",
+        "title": "8D",
+        "text": "A new 8D effect carries the song around your head. Each ear hears it at its own moment and its own brightness, the way a real head does, and a small room of echoes puts the sound around you instead of inside your head. Pick the path (round your head or ear to ear), how fast it turns, how much it rises and falls, which way it goes, and whether the bass stays in the middle. A dial shows where the sound is right now. It replaces Space. Best with headphones."
+      },
+      {
+        "kind": "better",
+        "title": "Sound effects while you listen",
+        "text": "The sound effects button on Now Playing now opens every control right there: presets, 8D, Tune (speed, pitch, reverb, bass, drive, stereo width) and a 10-band equalizer with faders you drag up and down. Every change is heard as you make it, without going to Settings."
+      },
+      {
+        "kind": "new",
         "title": "Your Spotify, live",
         "text": "Settings › Connect Spotify. Sign in on Spotify's own page and your Liked Songs and every playlist show up in Library › Your Spotify, as they are on Spotify right now, ready to bring in with one tap. Songs with a Spotify Canvas loop it behind the cover. The music itself still plays from YouTube Music. Only Spotify's sign-in is kept, sealed on this phone."
       },
