@@ -121,6 +121,7 @@ class AppGraph(private val app: Application) {
     val cloud = com.nimaa.hidara.data.cloud.CloudAccount(app, cloudApi)
     val sync = com.nimaa.hidara.data.cloud.CloudSync(scope, cloud, cloudApi, db).also { sync -> library.onChange = sync::poke }
     val handoff = com.nimaa.hidara.data.cloud.Handoff(app, scope, cloud, cloudApi)
+    val scrobbler = com.nimaa.hidara.data.scrobble.Scrobbler(app, scope, http)
     val account = AccountStore(app)
     val innerTube = InnerTube(http, auth = { account.current }, onCookies = account::refresh)
     val music = YouTubeMusic(innerTube)

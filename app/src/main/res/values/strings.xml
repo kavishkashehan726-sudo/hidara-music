@@ -333,6 +333,25 @@
     <!-- Updates (website APK) -->
     <string name="channel_updates">Updates</string>
     <string name="set_updates">Updates</string>
+    <string name="scrobble_header">Scrobbling</string>
+    <string name="scrobble_footer">Songs count once you\'ve heard half of them, or four minutes. Listens made offline go out when you\'re back online.</string>
+    <string name="scrobble_as">Scrobbling as %1$s</string>
+    <string name="scrobble_lastfm_connect">Connect: you approve hidara on last.fm</string>
+    <string name="scrobble_lastfm_waiting">Waiting for your yes on last.fm…</string>
+    <string name="scrobble_lastfm_needs_key">Add a Last.fm API key to connect</string>
+    <string name="scrobble_disconnect_lastfm">Disconnect Last.fm</string>
+    <string name="scrobble_disconnect_lb">Disconnect ListenBrainz</string>
+    <string name="scrobble_lb_connect">Connect with your user token</string>
+    <string name="scrobble_keys_body">Last.fm needs an API account to scrobble from an app. Make one on last.fm (any name works), then paste its key and shared secret here.</string>
+    <string name="scrobble_keys_get">Create an API account</string>
+    <string name="scrobble_key">API key</string>
+    <string name="scrobble_secret">Shared secret</string>
+    <string name="scrobble_keys_wrong">Both are 32 letters and numbers. Check them on last.fm.</string>
+    <string name="scrobble_save">Save</string>
+    <string name="scrobble_checking">Checking…</string>
+    <string name="scrobble_lb_body">Paste the user token from your ListenBrainz settings page.</string>
+    <string name="scrobble_lb_get">Open ListenBrainz settings</string>
+    <string name="scrobble_lb_token">User token</string>
     <string name="widget_name">hidara player</string>
     <string name="widget_desc">The song playing, with back, play and next</string>
     <string name="widget_idle">hidara</string>

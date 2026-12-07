@@ -295,6 +295,12 @@ fun SettingsScreen() {
         }
 
         // Storage
+        // Scrobbling
+        item(key = "scrobble") {
+            ScrobbleSection()
+            GroupGap()
+        }
+
         item(key = "storage") {
             val bytes by graph.downloads.bytes.collectAsState(0L)
             val songs by graph.downloads.songs.collectAsState(emptyList())

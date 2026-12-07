@@ -240,6 +240,7 @@ class PlaybackService : MediaSessionService() {
                 PlayerHub.sleepAtSongEnd.value = false
             }
             listening?.let { song -> scope.launch { applyLevelling(song) } }
+            if (player.playWhenReady) listening?.let(graph.scrobbler::nowPlaying)
             topUpAutoplay()
             saveQueue()
             preloader.refresh()
@@ -263,6 +264,7 @@ class PlaybackService : MediaSessionService() {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             playing = isPlaying
+            if (isPlaying) listening?.let(graph.scrobbler::nowPlaying)
             if (!isPlaying) saveQueue() else preloader.refresh()
             // A real pause, not a buffer: the other device can carry on from here
             if (!isPlaying && !player.playWhenReady) pushHandoff()
@@ -489,6 +491,7 @@ class PlaybackService : MediaSessionService() {
             graph.library.recordPlay(song, heard, skipped, source = "phone", at = System.currentTimeMillis() - heard)
             if (!skipped) graph.ytm.reportPlay(song)
         }
+        graph.scrobbler.scrobble(song, heard)
     }
 
     /** Keep a few songs ahead of the end of the queue, in the spirit of what's playing. */

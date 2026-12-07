@@ -22,6 +22,10 @@ android {
         // The account server; a test build can point at a local one: -PcloudBase=http://10.0.2.2:8787
         val cloudBase = (project.findProperty("cloudBase") as String?) ?: "https://hidara-account.drv0id.workers.dev"
         buildConfigField("String", "CLOUD_BASE", "\"$cloudBase\"")
+        // hidara's own Last.fm API account, when given (-PlastfmKey=… -PlastfmSecret=…); without it
+        // Settings asks for the listener's own key, as the desktop app does
+        buildConfigField("String", "LASTFM_KEY", "\"${(project.findProperty("lastfmKey") as String?).orEmpty()}\"")
+        buildConfigField("String", "LASTFM_SECRET", "\"${(project.findProperty("lastfmSecret") as String?).orEmpty()}\"")
     }
 
     // The key every published APK is signed with. Android installs an update only when it's
