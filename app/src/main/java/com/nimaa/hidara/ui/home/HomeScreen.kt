@@ -147,6 +147,7 @@ fun HomeScreen(onSearch: () -> Unit) {
         },
     ) {
         item(key = "update") { UpdateBanner(Modifier.padding(bottom = 16.dp)) }
+        item(key = "handoff") { HandoffCard(Modifier.padding(bottom = 16.dp)) }
         // Always there, even before any mix is built: "Make a mix" is the first card then
         run {
             item(key = "picks") {

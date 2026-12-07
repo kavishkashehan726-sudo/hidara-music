@@ -123,13 +123,13 @@ class PlayerConnection(private val context: Context) {
     // Commands
 
     /** Replace the queue with [songs] and play from [start]. [source] names where they came from. */
-    fun play(songs: List<Song>, start: Int = 0, source: String? = null, shuffle: Boolean = false) {
+    fun play(songs: List<Song>, start: Int = 0, source: String? = null, shuffle: Boolean = false, startMs: Long = 0) {
         if (songs.isEmpty()) return
         PlayerHub.source.value = source
         withController { c ->
             c.shuffleModeEnabled = shuffle
             val first = if (shuffle) songs.indices.random() else start.coerceIn(0, songs.size - 1)
-            c.setMediaItems(songs.map { MediaItems.of(it) }, first, 0)
+            c.setMediaItems(songs.map { MediaItems.of(it) }, first, startMs.coerceAtLeast(0))
             c.prepare()
             c.play()
         }

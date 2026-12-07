@@ -58,7 +58,7 @@ class HidaraApp : Application(), SingletonImageLoader.Factory {
             graph.streams.warmUp(graph.unmetered())
         }
         // Back in front: catch up with the account (at most every few minutes)
-        graph.scope.launch { visible.collect { if (it) graph.sync.resumed() } }
+        graph.scope.launch { visible.collect { if (it) { graph.sync.resumed(); graph.handoff.check(graph.player.isPlaying.value) } } }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var started = 0
             override fun onActivityStarted(activity: Activity) { _visible.value = ++started > 0 }
@@ -120,6 +120,7 @@ class AppGraph(private val app: Application) {
     val cloudApi = com.nimaa.hidara.data.cloud.CloudApi(http)
     val cloud = com.nimaa.hidara.data.cloud.CloudAccount(app, cloudApi)
     val sync = com.nimaa.hidara.data.cloud.CloudSync(scope, cloud, cloudApi, db).also { sync -> library.onChange = sync::poke }
+    val handoff = com.nimaa.hidara.data.cloud.Handoff(app, scope, cloud, cloudApi)
     val account = AccountStore(app)
     val innerTube = InnerTube(http, auth = { account.current }, onCookies = account::refresh)
     val music = YouTubeMusic(innerTube)

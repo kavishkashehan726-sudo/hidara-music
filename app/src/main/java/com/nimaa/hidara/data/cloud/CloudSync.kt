@@ -188,32 +188,12 @@ class CloudSync(
         return more || plays.size >= PLAYS_PER_ROUND
     }
 
-    private fun songData(song: SongEntity) = buildJsonObject {
-        put("title", JsonPrimitive(song.title))
-        put("artists", JsonPrimitive(song.artistNames)); put("artistIds", JsonPrimitive(song.artistIds))
-        put("albumTitle", song.albumTitle?.let(::JsonPrimitive) ?: JsonNull); put("albumId", song.albumId?.let(::JsonPrimitive) ?: JsonNull)
-        put("durationMs", song.durationMs?.let(::JsonPrimitive) ?: JsonNull)
-        put("thumbnail", song.thumbnail?.let(::JsonPrimitive) ?: JsonNull)
-        put("isVideo", JsonPrimitive(song.isVideo))
-    }
-
     // What the account sent back
 
     private suspend fun apply(answer: JsonObject) {
         for (item in answer["songs"].array()) {
             val song = item as? JsonObject ?: continue
-            val id = song.text("id") ?: continue
-            val data = song["data"] as? JsonObject ?: continue
-            val title = data.text("title") ?: continue
-            db.songs().insertIfNew(
-                SongEntity(
-                    id = id, title = title,
-                    artistNames = data.text("artists").orEmpty(), artistIds = data.text("artistIds").orEmpty(),
-                    albumTitle = data.text("albumTitle"), albumId = data.text("albumId"),
-                    durationMs = data.long("durationMs"), thumbnail = data.text("thumbnail"),
-                    isVideo = (data["isVideo"] as? JsonPrimitive)?.booleanOrNull == true, localUri = null,
-                ),
-            )
+            db.songs().insertIfNew(songFromSync(song) ?: continue)
         }
         for (item in answer["likes"].array()) {
             val like = item as? JsonObject ?: continue
@@ -286,10 +266,34 @@ class CloudSync(
         }
     }
 
-    private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
-    private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
-
     private companion object {
         const val PLAYS_PER_ROUND = 1500
     }
 }
+
+/** A song as the account stores it: `{id, data: {title, artists, ...}}`, the same shape on phone and PC. */
+internal fun songData(song: SongEntity) = buildJsonObject {
+    put("title", JsonPrimitive(song.title))
+    put("artists", JsonPrimitive(song.artistNames)); put("artistIds", JsonPrimitive(song.artistIds))
+    put("albumTitle", song.albumTitle?.let(::JsonPrimitive) ?: JsonNull); put("albumId", song.albumId?.let(::JsonPrimitive) ?: JsonNull)
+    put("durationMs", song.durationMs?.let(::JsonPrimitive) ?: JsonNull)
+    put("thumbnail", song.thumbnail?.let(::JsonPrimitive) ?: JsonNull)
+    put("isVideo", JsonPrimitive(song.isVideo))
+}
+
+/** The other way: a song the account sent, or null when it can't be read. */
+internal fun songFromSync(song: JsonObject): SongEntity? {
+    val id = song.text("id") ?: return null
+    val data = song["data"] as? JsonObject ?: return null
+    val title = data.text("title") ?: return null
+    return SongEntity(
+        id = id, title = title,
+        artistNames = data.text("artists").orEmpty(), artistIds = data.text("artistIds").orEmpty(),
+        albumTitle = data.text("albumTitle"), albumId = data.text("albumId"),
+        durationMs = data.long("durationMs"), thumbnail = data.text("thumbnail"),
+        isVideo = (data["isVideo"] as? JsonPrimitive)?.booleanOrNull == true, localUri = null,
+    )
+}
+
+internal fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+internal fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull

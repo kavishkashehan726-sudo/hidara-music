@@ -333,6 +333,9 @@
     <!-- Updates (website APK) -->
     <string name="channel_updates">Updates</string>
     <string name="set_updates">Updates</string>
+    <string name="handoff_title">Continue from %1$s</string>
+    <string name="handoff_play">Play here</string>
+    <string name="handoff_dismiss">Not now</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_up_to_date">Up to date</string>
     <string name="update_up_to_date_when">Up to date · checked %1$s</string>

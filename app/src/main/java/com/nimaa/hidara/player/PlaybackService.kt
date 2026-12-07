@@ -57,6 +57,7 @@ import kotlinx.coroutines.launch
 class PlaybackService : MediaSessionService() {
     companion object {
         private const val SLEEP_FADE_MS = 60_000L
+        private const val HANDOFF_EVERY_MS = 30_000L
 
         /** Whether music is playing right now; an update never installs over it. */
         @Volatile
@@ -199,6 +200,7 @@ class PlaybackService : MediaSessionService() {
             topUpAutoplay()
             saveQueue()
             preloader.refresh()
+            pushHandoff()
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -215,6 +217,8 @@ class PlaybackService : MediaSessionService() {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             playing = isPlaying
             if (!isPlaying) saveQueue() else preloader.refresh()
+            // A real pause, not a buffer: the other device can carry on from here
+            if (!isPlaying && !player.playWhenReady) pushHandoff()
         }
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -264,9 +268,16 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    /** Where this phone is, for the account's other devices to pick up. Only sent when signed in. */
+    private fun pushHandoff() {
+        val item = player.currentMediaItem ?: return
+        graph.handoff.push(MediaItems.toSong(item), player.currentPosition, player.playWhenReady)
+    }
+
     /** Every quarter second while playing: listening time, the sleep timer. */
     private suspend fun tick() {
         var lastSave = 0L
+        var lastHandoff = System.currentTimeMillis()
         while (scope.isActive) {
             delay(250)
             if (player.isPlaying) {
@@ -275,6 +286,10 @@ class PlaybackService : MediaSessionService() {
                 if (now - lastSave > 10_000) {
                     lastSave = now
                     saveQueue()
+                }
+                if (now - lastHandoff > HANDOFF_EVERY_MS) {
+                    lastHandoff = now
+                    pushHandoff()
                 }
                 PlayerHub.sleepAt.value?.let { at ->
                     if (now >= at) {

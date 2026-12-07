@@ -99,6 +99,14 @@ class CloudApi(http: OkHttpClient) {
 
     suspend fun sync(token: String, body: JsonObject): JsonObject = call("POST", "/v1/sync", token, body)
 
+    /** What this device is playing, for another device to carry on from. */
+    suspend fun putHandoff(token: String, body: JsonObject) {
+        call("PUT", "/v1/handoff", token, body)
+    }
+
+    /** What the account's latest device played, or null when nothing in the last 12 hours. */
+    suspend fun getHandoff(token: String): JsonObject? = call("GET", "/v1/handoff", token, null)["handoff"] as? JsonObject
+
     private suspend fun call(method: String, path: String, token: String?, body: JsonObject?, raw: okhttp3.RequestBody? = null): JsonObject =
         withContext(Dispatchers.IO) {
             val payload = raw ?: body?.toString()?.toRequestBody(JSON)
