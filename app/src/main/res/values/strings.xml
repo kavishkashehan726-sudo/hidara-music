@@ -206,6 +206,7 @@
     <string name="wrapped_clock">When you listen</string>
     <string name="wrapped_streak">%1$d days in a row</string>
     <string name="wrapped_streak_body">Your longest run of listening every day.</string>
+    <string name="wrapped_devices">%1$s min on your phone · %2$s min on your PC</string>
     <string name="wrapped_elsewhere">%1$d of these plays happened on your other devices, counted through YouTube Music.</string>
     <string name="wrapped_play_top">Play your top songs</string>
     <string name="wrapped_peak">You listen most around %1$s.</string>

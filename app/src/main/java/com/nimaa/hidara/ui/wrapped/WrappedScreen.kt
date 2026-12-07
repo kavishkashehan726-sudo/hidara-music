@@ -77,6 +77,9 @@ data class Wrapped(
     val hours: List<Int>,
     val streak: Int,
     val elsewhere: Int,
+    /** Minutes played in hidara on this phone, and on a PC signed in to the same account. */
+    val phoneMinutes: Long = 0,
+    val pcMinutes: Long = 0,
 )
 
 private fun range(period: Period): Pair<Long, Long> {
@@ -106,6 +109,7 @@ suspend fun wrapped(graph: AppGraph, period: Period): Wrapped {
     val hours = MutableList(24) { 0 }
     plays.hours(from, to).forEach { if (it.hour in 0..23) hours[it.hour] = it.plays }
     val days = plays.days(from, to).map { LocalDate.parse(it.day, DateTimeFormatter.ISO_LOCAL_DATE) }
+    val bySource = plays.bySource(from, to).associate { it.source to it.ms / 60_000 }
     var streak = 0
     var run = 0
     var previous: LocalDate? = null
@@ -122,6 +126,8 @@ suspend fun wrapped(graph: AppGraph, period: Period): Wrapped {
         hours = hours,
         streak = streak,
         elsewhere = plays.countFrom(YtmSync.SOURCE, from, to),
+        phoneMinutes = bySource["phone"] ?: 0,
+        pcMinutes = bySource["hidara"] ?: 0,
     )
 }
 
@@ -178,6 +184,13 @@ fun WrappedScreen(contentPadding: PaddingValues) {
                 Text("%,d".format(w.minutes), style = Huge, color = hidara.fg0)
                 Text(stringResource(R.string.wrapped_minutes), style = MaterialTheme.typography.headlineSmall, color = hidara.fg1)
                 Text(stringResource(R.string.wrapped_plays, w.plays), style = MaterialTheme.typography.bodyMedium, color = hidara.accent)
+                if (w.pcMinutes > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(R.string.wrapped_devices, "%,d".format(w.phoneMinutes), "%,d".format(w.pcMinutes)),
+                        style = MaterialTheme.typography.bodyMedium, color = hidara.fg1,
+                    )
+                }
                 if (w.elsewhere > 0) {
                     Spacer(Modifier.height(8.dp))
                     Text(stringResource(R.string.wrapped_elsewhere, w.elsewhere), style = MaterialTheme.typography.bodySmall, color = hidara.fg2)

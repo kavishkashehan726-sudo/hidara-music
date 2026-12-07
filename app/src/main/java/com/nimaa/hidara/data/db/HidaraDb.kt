@@ -21,6 +21,17 @@ data class HourStat(val hour: Int, val plays: Int)
 
 data class DayStat(val day: String, val plays: Int)
 
+data class SourceStat(val source: String, val ms: Long)
+
+/**
+ * Plays that count in Wrapped. A play read from YouTube Music's history is left out on a day
+ * when the same song was also played in hidara (on this phone or a synced PC): it's the same
+ * listen, seen twice. The same rule on every device keeps phone and PC showing the same numbers.
+ */
+const val COUNTED_PLAYS = """skipped = 0 AND NOT (source = 'ytmusic' AND EXISTS (
+    SELECT 1 FROM plays o WHERE o.songId = plays.songId AND o.source != 'ytmusic'
+    AND strftime('%Y-%m-%d', o.playedAt / 1000, 'unixepoch', 'localtime') = strftime('%Y-%m-%d', plays.playedAt / 1000, 'unixepoch', 'localtime')))"""
+
 data class PlaylistSummary(val id: Long, val name: String, val ytmId: String?, val thumbnail: String?, val count: Int, val origin: String? = null)
 
 @Dao
@@ -100,26 +111,29 @@ interface PlayDao {
     fun recentPlays(limit: Int): Flow<List<PlayEntity>>
 
     @Query(
-        """SELECT songId, COUNT(*) AS plays, SUM(msPlayed) AS ms FROM plays
-           WHERE skipped = 0 AND playedAt >= :from AND playedAt < :to
-           GROUP BY songId ORDER BY plays DESC, ms DESC""",
+        "SELECT songId, COUNT(*) AS plays, SUM(msPlayed) AS ms FROM plays WHERE " + COUNTED_PLAYS +
+            " AND playedAt >= :from AND playedAt < :to GROUP BY songId ORDER BY plays DESC, ms DESC",
     )
     suspend fun songStats(from: Long, to: Long): List<SongStat>
 
     @Query(
-        """SELECT CAST(strftime('%H', playedAt / 1000, 'unixepoch', 'localtime') AS INTEGER) AS hour, COUNT(*) AS plays
-           FROM plays WHERE skipped = 0 AND playedAt >= :from AND playedAt < :to GROUP BY hour""",
+        "SELECT CAST(strftime('%H', playedAt / 1000, 'unixepoch', 'localtime') AS INTEGER) AS hour, COUNT(*) AS plays " +
+            "FROM plays WHERE " + COUNTED_PLAYS + " AND playedAt >= :from AND playedAt < :to GROUP BY hour",
     )
     suspend fun hours(from: Long, to: Long): List<HourStat>
 
     @Query(
-        """SELECT strftime('%Y-%m-%d', playedAt / 1000, 'unixepoch', 'localtime') AS day, COUNT(*) AS plays
-           FROM plays WHERE skipped = 0 AND playedAt >= :from AND playedAt < :to GROUP BY day ORDER BY day""",
+        "SELECT strftime('%Y-%m-%d', playedAt / 1000, 'unixepoch', 'localtime') AS day, COUNT(*) AS plays " +
+            "FROM plays WHERE " + COUNTED_PLAYS + " AND playedAt >= :from AND playedAt < :to GROUP BY day ORDER BY day",
     )
     suspend fun days(from: Long, to: Long): List<DayStat>
 
-    @Query("SELECT COUNT(*) FROM plays WHERE skipped = 0 AND source = :source AND playedAt >= :from AND playedAt < :to")
+    @Query("SELECT COUNT(*) FROM plays WHERE " + COUNTED_PLAYS + " AND source = :source AND playedAt >= :from AND playedAt < :to")
     suspend fun countFrom(source: String, from: Long, to: Long): Int
+
+    /** Listening time by where it happened ("phone" here, "hidara" on a PC, "ytmusic" and "takeout" from history). */
+    @Query("SELECT source, SUM(msPlayed) AS ms FROM plays WHERE " + COUNTED_PLAYS + " AND playedAt >= :from AND playedAt < :to GROUP BY source")
+    suspend fun bySource(from: Long, to: Long): List<SourceStat>
 
     @Query("SELECT COUNT(*) FROM plays WHERE skipped = 0")
     fun totalPlays(): Flow<Int>
