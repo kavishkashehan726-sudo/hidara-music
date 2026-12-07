@@ -1,5 +1,41 @@
 [
   {
+    "version": "0.12.0",
+    "date": "2026-12-08",
+    "items": [
+      {
+        "kind": "new",
+        "title": "Friends",
+        "text": "A new Friends tab. Pick an @handle and add friends: see who's online and what they're playing right now, live, and what they played last when they're away. Tap a friend's song to play it too. Profiles show when someone joined hidara, how many friends they have, what they've been playing and the Wrapped they share. Only friends see your listening, and you can turn that off."
+      },
+      {
+        "kind": "new",
+        "title": "Chat",
+        "text": "Message your friends, with text or song cards that play with a tap. The player stays at the bottom while you chat, and messages arrive within a second on your phone and PC alike. Links can't be sent; share songs with the song button."
+      },
+      {
+        "kind": "new",
+        "title": "The hidara community",
+        "text": "One place for everyone on hidara, with channels for news, help, bug reports, feature requests, music and anything else. Join or leave any time, and find people from the member list. Bug reports carry your app version and phone for you."
+      },
+      {
+        "kind": "new",
+        "title": "Your chats, kept",
+        "text": "hidara keeps chats on its server for 30 days so your devices stay in step, then clears them. Your phone keeps its own copy for good, and Friends settings backs them up to a file you can bring back later."
+      },
+      {
+        "kind": "new",
+        "title": "Report and block",
+        "text": "Report a message or a profile, or block someone, from their profile or a long press on the message. Blocked people can't find you, see your profile or message you, and they aren't told."
+      },
+      {
+        "kind": "better",
+        "title": "Member since",
+        "text": "Your profile now shows the day you joined hidara."
+      }
+    ]
+  },
+  {
     "version": "0.11.0",
     "date": "2026-12-08",
     "items": [
