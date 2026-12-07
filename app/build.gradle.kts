@@ -22,6 +22,17 @@ android {
         // The account server; a test build can point at a local one: -PcloudBase=http://10.0.2.2:8787
         val cloudBase = (project.findProperty("cloudBase") as String?) ?: "https://hidara-account.drv0id.workers.dev"
         buildConfigField("String", "CLOUD_BASE", "\"$cloudBase\"")
+        // A test copy that installs beside the real app and keeps its own data: -PappIdSuffix=.staging
+        val idSuffix = project.findProperty("appIdSuffix") as String?
+        // A test copy never updates itself to the real app
+        buildConfigField("boolean", "STAGING", (idSuffix != null).toString())
+        if (idSuffix != null) {
+            applicationIdSuffix = idSuffix
+            versionNameSuffix = "-" + idSuffix.trimStart('.')
+            manifestPlaceholders["appLabel"] = "hidara " + idSuffix.trimStart('.')
+        } else {
+            manifestPlaceholders["appLabel"] = "@string/app_name"
+        }
         // hidara's own Last.fm API account, when given (-PlastfmKey=… -PlastfmSecret=…); without it
         // Settings asks for the listener's own key, as the desktop app does
         buildConfigField("String", "LASTFM_KEY", "\"${(project.findProperty("lastfmKey") as String?).orEmpty()}\"")

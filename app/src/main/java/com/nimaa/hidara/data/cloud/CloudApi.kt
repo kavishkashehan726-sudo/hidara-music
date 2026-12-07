@@ -25,6 +25,17 @@ data class Profile(
     val bio: String,
     val ytmName: String?,
     val avatarVersion: Int,
+    /** When the account was made: "member since". 0 when not known yet. */
+    val createdAt: Long = 0,
+    /** The @handle that turns friends and chat on; null keeps the account private. */
+    val handle: String? = null,
+    /** Who sees what's playing and the Wrapped: "friends" or "me". */
+    val activityVis: String = "friends",
+    val wrappedVis: String = "friends",
+    val badge: String? = null,
+    /** Friends, chat and the community were taken away by hidara. */
+    val suspended: Boolean = false,
+    val mutedUntil: Long? = null,
 ) {
     /** Where the picture is, or null when there isn't one. */
     val avatarUrl: String? get() = if (avatarVersion > 0) "${CloudApi.BASE}/v1/avatar/$id?v=$avatarVersion" else null
@@ -62,11 +73,17 @@ class CloudApi(http: OkHttpClient) {
 
     suspend fun me(token: String): Profile = profile(call("GET", "/v1/me", token, null))
 
-    suspend fun update(token: String, name: String? = null, bio: String? = null, ytmName: String? = null, clearYtm: Boolean = false): Profile =
+    suspend fun update(
+        token: String, name: String? = null, bio: String? = null, ytmName: String? = null, clearYtm: Boolean = false,
+        handle: String? = null, activityVis: String? = null, wrappedVis: String? = null,
+    ): Profile =
         profile(call("PATCH", "/v1/me", token, buildJsonObject {
             name?.let { put("name", JsonPrimitive(it)) }
             bio?.let { put("bio", JsonPrimitive(it)) }
             if (clearYtm) put("ytmName", JsonPrimitive("")) else ytmName?.let { put("ytmName", JsonPrimitive(it)) }
+            handle?.let { put("handle", JsonPrimitive(it)) }
+            activityVis?.let { put("activityVis", JsonPrimitive(it)) }
+            wrappedVis?.let { put("wrappedVis", JsonPrimitive(it)) }
         }))
 
     suspend fun changePassword(token: String, current: String, next: String) {
@@ -107,6 +124,12 @@ class CloudApi(http: OkHttpClient) {
     /** What the account's latest device played, or null when nothing in the last 12 hours. */
     suspend fun getHandoff(token: String): JsonObject? = call("GET", "/v1/handoff", token, null)["handoff"] as? JsonObject
 
+    /** Any call to the account server, for the social parts (see data/social). */
+    suspend fun request(method: String, path: String, token: String?, body: JsonObject? = null): JsonObject = call(method, path, token, body)
+
+    /** The same client, for the live connection. */
+    val http: OkHttpClient get() = client
+
     private suspend fun call(method: String, path: String, token: String?, body: JsonObject?, raw: okhttp3.RequestBody? = null): JsonObject =
         withContext(Dispatchers.IO) {
             val payload = raw ?: body?.toString()?.toRequestBody(JSON)
@@ -140,14 +163,24 @@ class CloudApi(http: OkHttpClient) {
         val BASE: String = com.nimaa.hidara.BuildConfig.CLOUD_BASE
         private val JSON = "application/json".toMediaType()
 
-        fun parseProfile(user: JsonObject) = Profile(
-            id = user["id"]!!.jsonPrimitive.content,
-            email = user["email"]!!.jsonPrimitive.content,
-            name = user["name"]!!.jsonPrimitive.content,
-            bio = user["bio"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            ytmName = user["ytmName"]?.jsonPrimitive?.contentOrNull,
-            avatarVersion = user["avatarVersion"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
-        )
+        fun parseProfile(user: JsonObject): Profile {
+            val social = user["social"] as? JsonObject
+            return Profile(
+                id = user["id"]!!.jsonPrimitive.content,
+                email = user["email"]!!.jsonPrimitive.content,
+                name = user["name"]!!.jsonPrimitive.content,
+                bio = user["bio"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                ytmName = user["ytmName"]?.jsonPrimitive?.contentOrNull,
+                avatarVersion = user["avatarVersion"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
+                createdAt = user["createdAt"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0,
+                handle = user["handle"]?.jsonPrimitive?.contentOrNull,
+                activityVis = user["activityVis"]?.jsonPrimitive?.contentOrNull ?: "friends",
+                wrappedVis = user["wrappedVis"]?.jsonPrimitive?.contentOrNull ?: "friends",
+                badge = user["badge"]?.jsonPrimitive?.contentOrNull,
+                suspended = social?.get("suspended")?.jsonPrimitive?.contentOrNull == "true",
+                mutedUntil = social?.get("mutedUntil")?.jsonPrimitive?.contentOrNull?.toLongOrNull(),
+            )
+        }
     }
 }
 

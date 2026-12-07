@@ -214,7 +214,7 @@ private fun Intro(onCreate: () -> Unit, onSignIn: () -> Unit, onSkip: () -> Unit
         Spacer(Modifier.height(22.dp))
         Perk(R.drawable.ph_chart_bar_fill, R.string.acc_perk_history, R.string.acc_perk_history_body, Modifier.rise(3))
         Perk(R.drawable.ph_heart_fill, R.string.acc_perk_library, R.string.acc_perk_library_body, Modifier.rise(4))
-        Perk(R.drawable.ph_user_circle_fill, R.string.acc_perk_profile, R.string.acc_perk_profile_body, Modifier.rise(5))
+        Perk(R.drawable.ph_users_three_fill, R.string.acc_perk_profile, R.string.acc_perk_profile_body, Modifier.rise(5))
         Spacer(Modifier.height(26.dp))
         FormButton(stringResource(R.string.acc_create), onClick = onCreate)
         Spacer(Modifier.height(10.dp))

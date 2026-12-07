@@ -106,7 +106,7 @@ class Updater(
     private val settings: Settings,
     private val scope: CoroutineScope,
 ) {
-    val enabled = BuildConfig.SELF_UPDATE
+    val enabled = BuildConfig.SELF_UPDATE && !BuildConfig.STAGING
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state

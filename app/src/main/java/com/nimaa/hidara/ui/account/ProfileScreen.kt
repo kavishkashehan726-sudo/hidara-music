@@ -140,7 +140,7 @@ fun ProfileScreen() {
                 Avatar(me, busy, onClick = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
                 Spacer(Modifier.height(14.dp))
                 Text(me.name, style = MaterialTheme.typography.headlineMedium, color = hidara.fg0, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = PageGutter))
-                Text(me.email, style = MaterialTheme.typography.bodyMedium, color = hidara.fg2)
+                Text(me.handle?.let { "@$it" } ?: me.email, style = MaterialTheme.typography.bodyMedium, color = hidara.fg2)
                 if (me.bio.isNotBlank()) {
                     Text(me.bio, style = MaterialTheme.typography.bodyMedium, color = hidara.fg1, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp, start = 32.dp, end = 32.dp))
                 }
@@ -160,6 +160,24 @@ fun ProfileScreen() {
                         onClick = { scope.launch { runCatching { graph.cloud.removeAvatar() }.onFailure(::problem) } },
                     )
                 }
+            }
+            GroupGap()
+        }
+        item(key = "social") {
+            val since = if (me.createdAt > 0) java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG).format(java.util.Date(me.createdAt)) else null
+            val friends by graph.social.friends.collectAsState()
+            GroupedSection(header = stringResource(R.string.soc_friends_row)) {
+                if (since != null) GroupRow(stringResource(R.string.soc_member_since_row), icon = R.drawable.ph_calendar_blank_fill, iconColor = Orange, value = since)
+                GroupRow(
+                    stringResource(R.string.soc_settings_handle), icon = R.drawable.ph_users_three_fill, iconColor = Green,
+                    value = me.handle?.let { "@$it" } ?: stringResource(R.string.soc_friends_off), chevron = true,
+                    onClick = { if (me.handle == null) nav.socialSettings() else nav.person(me.id) },
+                )
+                GroupRow(
+                    stringResource(R.string.soc_settings), icon = R.drawable.ph_chat_circle_dots_fill, iconColor = Blue,
+                    value = friends?.friends?.size?.let { if (it == 1) stringResource(R.string.soc_friends_one) else stringResource(R.string.soc_friends_count, it) },
+                    chevron = true, divider = false, onClick = { nav.socialSettings() },
+                )
             }
             GroupGap()
         }

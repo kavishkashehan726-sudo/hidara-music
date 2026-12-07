@@ -99,6 +99,7 @@ enum class Tab(
     Home("home", R.string.tab_home, R.drawable.ph_house_simple_fill),
     Explore("explore", R.string.tab_explore, R.drawable.ph_squares_four_fill),
     Library("library", R.string.tab_library, R.drawable.ph_playlist_fill),
+    Friends("friends", R.string.tab_friends, R.drawable.ph_users_three_fill),
     Search("search", R.string.tab_search, R.drawable.ph_magnifying_glass),
 }
 
@@ -179,6 +180,14 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
         )
         if (result == SnackbarResult.ActionPerformed) if (needsAccount) nav.signIn() else graph.player.retry()
     }
+
+    // Friends: a quiet note for a request or a message that couldn't be sent; never a sound, never over Now Playing
+    LaunchedEffect(Unit) {
+        graph.social.notices.collect { text -> if (!playerOpen) toast.showSnackbar(text, withDismissAction = true) }
+    }
+    val socialUnread by graph.social.unread.collectAsState(emptyMap())
+    val socialFriends by graph.social.friends.collectAsState()
+    val friendsBadge = socialUnread.filterKeys { it.startsWith("dm:") }.values.sum() > 0 || socialFriends?.incoming?.isNotEmpty() == true
 
     // A song or page handed to hidara from outside
     val incoming by Incoming.collectAsState()
@@ -305,6 +314,14 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                         composable("spotify") { com.nimaa.hidara.ui.library.SpotifyLibraryScreen() }
                         composable("account") { com.nimaa.hidara.ui.account.AccountFlow(onDone = { nav.back() }) }
                         composable("profile") { com.nimaa.hidara.ui.account.ProfileScreen() }
+                        composable(Tab.Friends.route) { com.nimaa.hidara.ui.social.FriendsScreen() }
+                        composable("person/{id}") { com.nimaa.hidara.ui.social.PersonScreen(it.arguments?.getString("id").orEmpty()) }
+                        composable("chat/{id}") { com.nimaa.hidara.ui.social.DirectChatScreen(it.arguments?.getString("id").orEmpty()) }
+                        composable("channel/{id}") { com.nimaa.hidara.ui.social.ChannelScreen(it.arguments?.getString("id").orEmpty()) }
+                        composable("community") { com.nimaa.hidara.ui.social.CommunityScreen() }
+                        composable("members") { com.nimaa.hidara.ui.social.MembersScreen() }
+                        composable("find-people") { com.nimaa.hidara.ui.social.FindPeopleScreen() }
+                        composable("social-settings") { com.nimaa.hidara.ui.social.SocialSettingsScreen() }
                     }
                 }
                 if (showBar) {
@@ -314,6 +331,7 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                         song = current,
                         folded = folded && current != null,
                         backdrop = glass,
+                        badges = if (friendsBadge) setOf(Tab.Friends) else emptySet(),
                         onOpenPlayer = { sheet.open() },
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )

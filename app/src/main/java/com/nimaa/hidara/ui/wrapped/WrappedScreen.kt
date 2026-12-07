@@ -131,6 +131,39 @@ suspend fun wrapped(graph: AppGraph, period: Period): Wrapped {
     )
 }
 
+/** This year's Wrapped in the small shape friends see on a profile; null with nothing played yet. */
+suspend fun wrappedShare(graph: AppGraph): kotlinx.serialization.json.JsonObject? {
+    val w = wrapped(graph, Period.Year)
+    if (w.plays == 0) return null
+    return kotlinx.serialization.json.buildJsonObject {
+        put("period", kotlinx.serialization.json.JsonPrimitive(LocalDate.now().year.toString()))
+        put("minutes", kotlinx.serialization.json.JsonPrimitive(w.minutes))
+        put("plays", kotlinx.serialization.json.JsonPrimitive(w.plays))
+        put("songs", kotlinx.serialization.json.JsonPrimitive(w.topSongs.size))
+        put("streak", kotlinx.serialization.json.JsonPrimitive(w.streak))
+        val peak = w.hours.indices.maxByOrNull { w.hours[it] }
+        if (peak != null && w.hours[peak] > 0) put("topHour", kotlinx.serialization.json.JsonPrimitive(peak))
+        put("topSongs", kotlinx.serialization.json.buildJsonArray {
+            w.topSongs.take(5).forEach { (song, plays) ->
+                add(kotlinx.serialization.json.buildJsonObject {
+                    put("title", kotlinx.serialization.json.JsonPrimitive(song.title))
+                    put("artist", kotlinx.serialization.json.JsonPrimitive(song.artistLine))
+                    song.thumbnail?.takeIf { it.startsWith("https://") }?.let { put("thumb", kotlinx.serialization.json.JsonPrimitive(it)) }
+                    put("plays", kotlinx.serialization.json.JsonPrimitive(plays))
+                })
+            }
+        })
+        put("topArtists", kotlinx.serialization.json.buildJsonArray {
+            w.topArtists.take(5).forEach { a ->
+                add(kotlinx.serialization.json.buildJsonObject {
+                    put("name", kotlinx.serialization.json.JsonPrimitive(a.name))
+                    a.picture?.takeIf { it.startsWith("https://") }?.let { put("thumb", kotlinx.serialization.json.JsonPrimitive(it)) }
+                })
+            }
+        })
+    }
+}
+
 private val Huge = TextStyle(fontFamily = Figtree, fontWeight = FontWeight(800), fontSize = 88.sp, lineHeight = 84.sp, letterSpacing = (-0.05).em)
 
 @Composable

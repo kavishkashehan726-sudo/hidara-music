@@ -72,9 +72,12 @@ class CloudAccount(context: Context, private val api: CloudApi) {
             .onFailure { if (it is CloudException && it.status == 401) endSession() }
     }
 
-    suspend fun update(name: String? = null, bio: String? = null, ytmName: String? = null, clearYtm: Boolean = false) {
+    suspend fun update(
+        name: String? = null, bio: String? = null, ytmName: String? = null, clearYtm: Boolean = false,
+        handle: String? = null, activityVis: String? = null, wrappedVis: String? = null,
+    ) {
         val token = token ?: throw CloudException("Sign in first.", 401)
-        store(api.update(token, name, bio, ytmName, clearYtm))
+        store(api.update(token, name, bio, ytmName, clearYtm, handle, activityVis, wrappedVis))
     }
 
     suspend fun setAvatar(bytes: ByteArray, type: String) {
@@ -128,6 +131,10 @@ class CloudAccount(context: Context, private val api: CloudApi) {
         val json = org.json.JSONObject()
             .put("id", profile.id).put("email", profile.email).put("name", profile.name).put("bio", profile.bio)
             .put("ytmName", profile.ytmName ?: org.json.JSONObject.NULL).put("avatarVersion", profile.avatarVersion)
+            .put("createdAt", profile.createdAt).put("handle", profile.handle ?: org.json.JSONObject.NULL)
+            .put("activityVis", profile.activityVis).put("wrappedVis", profile.wrappedVis)
+            .put("badge", profile.badge ?: org.json.JSONObject.NULL).put("suspended", profile.suspended)
+            .put("mutedUntil", profile.mutedUntil ?: org.json.JSONObject.NULL)
         prefs.edit().putString("profile", json.toString()).apply()
         _profile.value = profile
     }
@@ -138,9 +145,17 @@ class CloudAccount(context: Context, private val api: CloudApi) {
         return runCatching {
             if (stored.startsWith("{")) {
                 val json = org.json.JSONObject(stored)
+                fun opt(key: String) = if (json.isNull(key) || !json.has(key)) null else json.optString(key).ifEmpty { null }
                 Profile(
                     json.getString("id"), json.getString("email"), json.getString("name"), json.optString("bio"),
-                    if (json.isNull("ytmName")) null else json.optString("ytmName").ifEmpty { null }, json.optInt("avatarVersion"),
+                    opt("ytmName"), json.optInt("avatarVersion"),
+                    createdAt = json.optLong("createdAt"),
+                    handle = opt("handle"),
+                    activityVis = opt("activityVis") ?: "friends",
+                    wrappedVis = opt("wrappedVis") ?: "friends",
+                    badge = opt("badge"),
+                    suspended = json.optBoolean("suspended"),
+                    mutedUntil = opt("mutedUntil")?.toLongOrNull(),
                 )
             } else {
                 // Kept by 0.9.x: one field to a line

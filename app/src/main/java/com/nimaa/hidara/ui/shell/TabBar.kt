@@ -99,6 +99,8 @@ fun TabBar(
     backdrop: GlassBackdrop?,
     onOpenPlayer: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Tabs with something new behind them: a small dot on the icon. */
+    badges: Set<Tab> = emptySet(),
 ) {
     val fold by animateFloatAsState(if (folded) 1f else 0f, spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "fold")
     val tabs = Tab.entries.filter { it != Tab.Search }
@@ -112,7 +114,7 @@ fun TabBar(
         Layout(
             content = {
                 // 0: the tab pill
-                TabPill(tabs, current, fold, backdrop, onSelect)
+                TabPill(tabs, current, fold, backdrop, onSelect, badges)
                 // 1: Search
                 SearchCircle(current == Tab.Search, backdrop) { onSelect(Tab.Search) }
                 // 2: the song
@@ -143,7 +145,7 @@ fun TabBar(
 }
 
 @Composable
-private fun TabPill(tabs: List<Tab>, current: Tab?, fold: Float, backdrop: GlassBackdrop?, onSelect: (Tab) -> Unit) {
+private fun TabPill(tabs: List<Tab>, current: Tab?, fold: Float, backdrop: GlassBackdrop?, onSelect: (Tab) -> Unit, badges: Set<Tab> = emptySet()) {
     val haptics = LocalHapticFeedback.current
     val selected = tabs.indexOf(current)
     BoxWithConstraints(Modifier.fillMaxSize().glass(backdrop, CircleShape, GlassStyle.Bar)) {
@@ -178,11 +180,14 @@ private fun TabPill(tabs: List<Tab>, current: Tab?, fold: Float, backdrop: Glass
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(
-                        painterResource(tab.icon), stringResource(tab.label),
-                        tint = if (on) hidara.accent else hidara.fg0,
-                        modifier = Modifier.size(24.dp).graphicsLayer { val s = 1f + 0.08f * lift; scaleX = s; scaleY = s },
-                    )
+                    Box {
+                        Icon(
+                            painterResource(tab.icon), stringResource(tab.label),
+                            tint = if (on) hidara.accent else hidara.fg0,
+                            modifier = Modifier.size(24.dp).graphicsLayer { val s = 1f + 0.08f * lift; scaleX = s; scaleY = s },
+                        )
+                        if (tab in badges) Box(Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-1).dp).size(8.dp).clip(CircleShape).background(hidara.accent))
+                    }
                     Spacer(Modifier.size(2.dp))
                     Text(
                         stringResource(tab.label),

@@ -180,6 +180,10 @@ class AppGraph(private val app: Application) {
     val player = PlayerConnection(app)
     val updater = Updater(app, http, settings, scope)
     val mixes = Mixes(scope, music, db, settings)
+    /** Friends, live presence, chat and the community. */
+    val social = com.nimaa.hidara.data.social.Social(app, scope, cloud, cloudApi, player.current, player.isPlaying) {
+        com.nimaa.hidara.ui.wrapped.wrappedShare(this)
+    }
 
     /** Streamed audio already heard, so replays and seeking back cost no data. */
     private val audioCache by lazy {

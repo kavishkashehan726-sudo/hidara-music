@@ -30,6 +30,13 @@ class Nav(private val controller: NavHostController, private val onOpenPlayer: (
     fun profile() = controller.navigate("profile")
     fun history() = controller.navigate("history")
     fun wrapped() = controller.navigate("wrapped")
+    fun person(id: String) = controller.navigate("person/$id")
+    fun chat(friendId: String) = controller.navigate("chat/$friendId")
+    fun channel(id: String) = controller.navigate("channel/$id")
+    fun community() = controller.navigate("community")
+    fun members() = controller.navigate("members")
+    fun findPeople() = controller.navigate("find-people")
+    fun socialSettings() = controller.navigate("social-settings")
     fun libraryShelf(name: String) = controller.navigate("library/$name")
     fun category(browseId: String, params: String?, title: String) = controller.navigate(
         "category/$browseId?params=${android.net.Uri.encode(params.orEmpty())}&title=${android.net.Uri.encode(title)}",

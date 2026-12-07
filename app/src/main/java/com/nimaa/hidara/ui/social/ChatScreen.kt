@@ -1,0 +1,456 @@
+package com.nimaa.hidara.ui.social
+
+import android.text.format.DateUtils
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.nimaa.hidara.R
+import com.nimaa.hidara.data.social.ChatMessage
+import com.nimaa.hidara.data.social.Person
+import com.nimaa.hidara.graph
+import com.nimaa.hidara.ui.LocalNav
+import com.nimaa.hidara.ui.components.Cover
+import com.nimaa.hidara.ui.components.LocalBottomInset
+import com.nimaa.hidara.ui.components.LocalToast
+import com.nimaa.hidara.ui.components.PageGutter
+import com.nimaa.hidara.ui.components.bounceClick
+import com.nimaa.hidara.ui.theme.hidara
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private const val DAY_MS = 86_400_000L
+private const val KEEP_DAYS = 30
+
+/** A private chat with a friend. */
+@Composable
+fun DirectChatScreen(friendId: String) {
+    val graph = LocalContext.current.graph
+    val social = graph.social
+    val friends by social.friends.collectAsState()
+    val presence by social.presence.collectAsState()
+    val typing by social.typing.collectAsState()
+    val entry = friends?.friends?.firstOrNull { it.person.id == friendId }
+    val person = entry?.person ?: Person(friendId, "", null, 0, null)
+    val live = presence[friendId]
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val isTyping = (typing[friendId] ?: 0) > now - 5_000
+    val subtitle = when {
+        isTyping -> stringResource(R.string.soc_typing)
+        live?.online == true && live.song != null && live.playing -> "♫ " + live.song.title
+        live?.online == true -> stringResource(R.string.soc_online)
+        entry?.lastActive != null -> stringResource(R.string.soc_active_ago, ago(entry.lastActive))
+        else -> null
+    }
+    ChatView(
+        conv = social.dmConv(friendId),
+        title = person.name.ifBlank { "@" + (person.handle ?: "") },
+        subtitle = subtitle,
+        avatar = person,
+        online = live?.online == true,
+        channel = false,
+        readOnly = friends != null && entry == null,
+        onTyping = { social.typingTo(friendId) },
+    )
+}
+
+/** One of the community's channels. */
+@Composable
+fun ChannelScreen(channelId: String) {
+    val graph = LocalContext.current.graph
+    val social = graph.social
+    val scope = rememberCoroutineScope()
+    val community by social.community.collectAsState()
+    LaunchedEffect(Unit) { if (community == null) runCatching { social.refreshCommunity() } }
+    val channel = community?.channels?.firstOrNull { it.id == channelId }
+    ChatView(
+        conv = "ch:$channelId",
+        title = "#" + (channel?.name ?: channelId),
+        subtitle = channel?.topic,
+        avatar = null,
+        online = false,
+        channel = true,
+        readOnly = channel?.readOnly == true || community?.member == false,
+        readOnlyText = if (community?.member == false) stringResource(R.string.soc_community_join) else stringResource(R.string.soc_readonly),
+        onReadOnlyClick = if (community?.member == false) ({ scope.launch { runCatching { social.joinCommunity() } } }) else null,
+        hint = if (channelId == "bug-reports") stringResource(R.string.soc_chat_bug_hint) else null,
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChatView(
+    conv: String,
+    title: String,
+    subtitle: String?,
+    avatar: Person?,
+    online: Boolean,
+    channel: Boolean,
+    readOnly: Boolean,
+    readOnlyText: String? = null,
+    onReadOnlyClick: (() -> Unit)? = null,
+    hint: String? = null,
+    onTyping: (() -> Unit)? = null,
+) {
+    val graph = LocalContext.current.graph
+    val social = graph.social
+    val nav = LocalNav.current
+    val toast = LocalToast.current
+    val scope = rememberCoroutineScope()
+    val me = graph.cloud.profile.collectAsState().value?.id
+    val all by social.messages(conv).collectAsState(emptyList())
+    val friends by social.friends.collectAsState()
+    val blocked = friends?.blocked.orEmpty().map { it.id }.toSet()
+    val messages = all.filter { it.from.id !in blocked }
+    val playing by graph.player.current.collectAsState()
+    var text by remember { mutableStateOf("") }
+    var more by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(conv) {
+        social.rejected.collect { r ->
+            if (r.conv != conv) return@collect
+            if (text.isBlank()) text = r.body
+            refused = r.reason
+        }
+    }
+    LaunchedEffect(refused) {
+        if (refused != null) {
+            delay(6_000)
+            refused = null
+        }
+    }
+    var notice by remember { mutableStateOf(!social.chatNoticeSeen) }
+    var reporting by remember { mutableStateOf<ChatMessage?>(null) }
+    val listState = rememberLazyListState()
+    val nothingPlaying = stringResource(R.string.soc_nothing_playing)
+    var lastTyping by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(conv) {
+        more = runCatching { social.loadLatest(conv) }.getOrDefault(false)
+    }
+    LaunchedEffect(messages.size) {
+        social.markRead(conv)
+        if (listState.firstVisibleItemIndex <= 2) listState.animateScrollToItem(0)
+    }
+
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val barBottom = LocalBottomInset.current
+    val bottom = if (imeBottom > barBottom) imeBottom else barBottom
+
+    Column(Modifier.fillMaxSize().background(hidara.bg0)) {
+        // Top bar: back, who, and what they're up to
+        Row(
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painterResource(R.drawable.ph_caret_left), stringResource(R.string.back), tint = hidara.fg0,
+                modifier = Modifier.size(44.dp).clip(CircleShape).bounceClick { nav.back() }.padding(10.dp),
+            )
+            if (avatar != null) {
+                PersonAvatar(avatar, 38.dp, online = online, modifier = Modifier.bounceClick(scale = 0.95f) { nav.person(avatar.id) })
+                HSpace(10.dp)
+            }
+            Column(Modifier.weight(1f).then(if (avatar != null) Modifier.bounceClick(scale = 0.99f) { nav.person(avatar.id) } else Modifier)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = hidara.fg0, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (online) OnlineGreen else hidara.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
+        Text(
+            stringResource(R.string.soc_chat_banner), style = MaterialTheme.typography.labelSmall, color = hidara.fg2,
+            modifier = Modifier.fillMaxWidth().background(hidara.bg1).padding(horizontal = PageGutter, vertical = 6.dp),
+        )
+        LazyColumn(
+            state = listState,
+            reverseLayout = true,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            val reversed = messages.asReversed()
+            if (reversed.isEmpty()) {
+                item {
+                    Text(
+                        stringResource(if (channel) R.string.soc_empty_channel else R.string.soc_empty_chat),
+                        style = MaterialTheme.typography.bodyMedium, color = hidara.fg2,
+                        modifier = Modifier.fillMaxWidth().padding(32.dp),
+                    )
+                }
+            }
+            reversed.forEachIndexed { i, m ->
+                val older = reversed.getOrNull(i + 1)
+                val grouped = older != null && older.from.id == m.from.id && m.at - older.at < 5 * 60_000 && sameDay(older.at, m.at)
+                item(key = m.id) {
+                    Bubble(
+                        m, mine = m.from.id == me, showName = channel && !grouped && m.from.id != me, grouped = grouped,
+                        onReport = { reporting = m },
+                    )
+                }
+                if (older == null || !sameDay(older.at, m.at)) item(key = "day-" + m.id) { DayLabel(m.at) }
+            }
+            if (reversed.isNotEmpty() && more) {
+                item(key = "older") {
+                    Text(
+                        stringResource(R.string.soc_load_older), style = MaterialTheme.typography.labelLarge, color = hidara.accent,
+                        modifier = Modifier.fillMaxWidth().padding(12.dp).bounceClick(scale = 0.97f) {
+                            scope.launch { more = runCatching { social.loadOlder(conv) }.getOrDefault(false) }
+                        },
+                    )
+                }
+            }
+        }
+        // Composer: kept above the keyboard, and above the player bar when the keyboard is down
+        Column(Modifier.fillMaxWidth().background(hidara.bg0).padding(bottom = bottom)) {
+            refused?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = hidara.danger, modifier = Modifier.padding(horizontal = PageGutter, vertical = 4.dp)) }
+            hint?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = hidara.fg2, modifier = Modifier.padding(horizontal = PageGutter, vertical = 4.dp)) }
+            if (readOnly) {
+                Box(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(22.dp)).background(hidara.bg1)
+                        .then(if (onReadOnlyClick != null) Modifier.bounceClick(scale = 0.98f, onClick = onReadOnlyClick) else Modifier)
+                        .padding(14.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(readOnlyText ?: stringResource(R.string.soc_readonly), style = MaterialTheme.typography.labelLarge, color = if (onReadOnlyClick != null) hidara.accent else hidara.fg2) }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
+                    Icon(
+                        painterResource(R.drawable.ph_music_notes_fill), stringResource(R.string.soc_share_song), tint = hidara.fg1,
+                        modifier = Modifier.size(46.dp).clip(CircleShape).bounceClick {
+                            val song = playing?.takeIf { !it.isLocalFile }
+                            if (song == null) scope.launch { toast.showSnackbar(nothingPlaying) }
+                            else scope.launch { social.send(conv, text, song); text = "" }
+                        }.padding(11.dp),
+                    )
+                    TextField(
+                        value = text,
+                        onValueChange = {
+                            text = it.take(1000)
+                            val t = System.currentTimeMillis()
+                            if (onTyping != null && it.isNotBlank() && t - lastTyping > 4_000) {
+                                lastTyping = t
+                                onTyping()
+                            }
+                        },
+                        placeholder = { Text(if (channel) stringResource(R.string.soc_chat_hint_channel, title.removePrefix("#")) else stringResource(R.string.soc_chat_hint)) },
+                        maxLines = 5,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = hidara.bg1, unfocusedContainerColor = hidara.bg1, focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent, cursorColor = hidara.accent,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    val canSend = text.isNotBlank()
+                    Icon(
+                        painterResource(R.drawable.ph_paper_plane_right_fill), stringResource(R.string.soc_report_send), tint = if (canSend) Color.White else hidara.fg3,
+                        modifier = Modifier.padding(start = 6.dp).size(46.dp).clip(CircleShape).background(if (canSend) hidara.accent else hidara.bg1)
+                            .bounceClick(enabled = canSend) {
+                                val body = text
+                                text = ""
+                                refused = null
+                                scope.launch { social.send(conv, body) }
+                            }.padding(12.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    if (notice) {
+        AlertDialog(
+            onDismissRequest = {},
+            containerColor = hidara.bg1,
+            title = { Text(stringResource(R.string.soc_chat_notice_title), style = MaterialTheme.typography.headlineSmall) },
+            text = { Text(stringResource(R.string.soc_chat_notice_body), style = MaterialTheme.typography.bodyMedium, color = hidara.fg1) },
+            confirmButton = {
+                TextButton(onClick = {
+                    social.chatNoticeSeen = true
+                    notice = false
+                }) { Text(stringResource(R.string.soc_chat_notice_ok), color = hidara.accent) }
+            },
+        )
+    }
+    reporting?.let { m -> ReportDialog(m.from, m.id) { reporting = null } }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Bubble(m: ChatMessage, mine: Boolean, showName: Boolean, grouped: Boolean, onReport: () -> Unit) {
+    val graph = LocalContext.current.graph
+    val nav = LocalNav.current
+    val toast = LocalToast.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    var menu by remember { mutableStateOf(false) }
+    val copied = stringResource(R.string.soc_copied)
+    Row(
+        Modifier.fillMaxWidth().padding(top = if (grouped) 2.dp else 8.dp),
+        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        if (!mine) {
+            if (!grouped) PersonAvatar(m.from, 30.dp, modifier = Modifier.bounceClick(scale = 0.95f) { if (!m.from.isHidara) nav.person(m.from.id) })
+            else Spacer(Modifier.size(30.dp))
+            HSpace(8.dp)
+        }
+        Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start, modifier = Modifier.widthIn(max = 290.dp)) {
+            if (showName) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)) {
+                    Text(m.from.name, style = MaterialTheme.typography.labelMedium, color = hidara.fg1)
+                    BadgeChip(m.from.badge)
+                }
+            }
+            Box {
+                Column(
+                    Modifier.clip(RoundedCornerShape(18.dp)).background(if (mine) hidara.accent else hidara.bg1)
+                        .combinedClickable(
+                            onClick = {
+                                if (m.failed) scope.launch { graph.social.retry(m) }
+                                else m.song?.let { graph.player.play(listOf(it)) }
+                            },
+                            onLongClick = { menu = true },
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    m.song?.let { song ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = if (m.body.isNotEmpty()) 6.dp else 0.dp)) {
+                            Cover(song.thumbnail, Modifier.size(48.dp), RoundedCornerShape(8.dp))
+                            HSpace(10.dp)
+                            Column(Modifier.widthIn(max = 180.dp)) {
+                                Text(song.title, style = MaterialTheme.typography.titleSmall, color = if (mine) Color.White else hidara.fg0, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(song.artistLine, style = MaterialTheme.typography.bodySmall, color = if (mine) Color.White.copy(alpha = 0.8f) else hidara.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            HSpace(8.dp)
+                            Icon(painterResource(R.drawable.ph_play_fill), null, tint = if (mine) Color.White else hidara.accent, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    if (m.body.isNotEmpty()) Text(m.body, style = MaterialTheme.typography.bodyLarge, color = if (mine) Color.White else hidara.fg0)
+                    m.meta?.let { meta ->
+                        val info = runCatching { org.json.JSONObject(meta) }.getOrNull()
+                        if (info != null) Text(
+                            listOf("app", "version", "os", "device").mapNotNull { info.optString(it).ifBlank { null } }.joinToString(", "),
+                            style = MaterialTheme.typography.labelSmall, color = if (mine) Color.White.copy(alpha = 0.75f) else hidara.fg2,
+                        )
+                    }
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = hidara.bg2) {
+                    if (m.body.isNotEmpty()) DropdownMenuItem(text = { Text(stringResource(R.string.soc_copy)) }, onClick = {
+                        menu = false
+                        clipboard.setText(AnnotatedString(m.body))
+                        scope.launch { toast.showSnackbar(copied) }
+                    })
+                    if (mine && !m.failed && !m.pending) DropdownMenuItem(text = { Text(stringResource(R.string.soc_unsend)) }, onClick = {
+                        menu = false
+                        graph.social.unsend(m)
+                    })
+                    if (m.failed) DropdownMenuItem(text = { Text(stringResource(R.string.soc_discard)) }, onClick = {
+                        menu = false
+                        scope.launch { graph.social.discard(m) }
+                    })
+                    if (!mine && !m.from.isHidara) DropdownMenuItem(text = { Text(stringResource(R.string.soc_report), color = hidara.danger) }, onClick = {
+                        menu = false
+                        onReport()
+                    })
+                }
+            }
+            // When it was sent, and how long the server keeps it
+            val age = System.currentTimeMillis() - m.at
+            val line = when {
+                m.pending -> stringResource(R.string.soc_sending)
+                m.failed -> m.error ?: stringResource(R.string.soc_failed_retry)
+                age >= KEEP_DAYS * DAY_MS -> DateUtils.formatDateTime(LocalContext.current, m.at, DateUtils.FORMAT_SHOW_TIME) + " · " + stringResource(R.string.soc_on_phone_only)
+                age >= (KEEP_DAYS - 7) * DAY_MS -> {
+                    val left = (KEEP_DAYS - (age / DAY_MS)).toInt()
+                    DateUtils.formatDateTime(LocalContext.current, m.at, DateUtils.FORMAT_SHOW_TIME) + " · " +
+                        if (left <= 0) stringResource(R.string.soc_deletes_today) else stringResource(R.string.soc_deletes_in, left)
+                }
+                grouped -> null
+                else -> DateUtils.formatDateTime(LocalContext.current, m.at, DateUtils.FORMAT_SHOW_TIME)
+            }
+            line?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = if (m.failed) hidara.danger else hidara.fg3, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayLabel(at: Long) {
+    val zone = ZoneId.systemDefault()
+    val day = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    val today = LocalDate.now(zone)
+    val text = when (day) {
+        today -> stringResource(R.string.soc_today)
+        today.minusDays(1) -> stringResource(R.string.soc_yesterday)
+        else -> DateUtils.formatDateTime(LocalContext.current, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
+    }
+    Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+        Text(text, style = MaterialTheme.typography.labelSmall, color = hidara.fg2, modifier = Modifier.clip(CircleShape).background(hidara.bg1).padding(horizontal = 10.dp, vertical = 3.dp))
+    }
+}
+
+private fun sameDay(a: Long, b: Long): Boolean {
+    val zone = ZoneId.systemDefault()
+    return Instant.ofEpochMilli(a).atZone(zone).toLocalDate() == Instant.ofEpochMilli(b).atZone(zone).toLocalDate()
+}
