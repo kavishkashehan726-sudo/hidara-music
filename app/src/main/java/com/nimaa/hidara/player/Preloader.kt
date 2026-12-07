@@ -44,7 +44,7 @@ class Preloader(
             // Only while music is meant to be playing: opening the app on a paused queue fetches nothing
             if (!withContext(Dispatchers.Main) { player().playWhenReady }) return@launch
             val connection = connection()
-            val ids = upcoming(connection.songs)
+            val ids = runCatching { upcoming(connection.songs) }.getOrElse { return@launch }
             for ((i, id) in ids.withIndex()) {
                 coroutineContext.ensureActive()
                 runCatching {
@@ -77,11 +77,12 @@ class Preloader(
         if (timeline.isEmpty) return@withContext emptyList()
         val ids = mutableListOf<String>()
         var index = p.currentMediaItemIndex
-        repeat(count) {
+        if (index !in 0 until timeline.windowCount) return@withContext emptyList()
+        for (step in 0 until count) {
             index = timeline.getNextWindowIndex(index, p.repeatMode, p.shuffleModeEnabled)
-            if (index == androidx.media3.common.C.INDEX_UNSET) return@repeat
-            val item = p.getMediaItemAt(index)
-            val song = MediaItems.toSong(item)
+            // The end of the queue (or back round to this song): nothing further to get ready
+            if (index == androidx.media3.common.C.INDEX_UNSET || index == p.currentMediaItemIndex) break
+            val song = MediaItems.toSong(p.getMediaItemAt(index))
             if (!song.isLocalFile && song.localUri == null) ids += song.id
         }
         ids
