@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -91,7 +92,8 @@ fun SoundSheet(onDismiss: () -> Unit) {
         containerColor = hidara.bg1,
         dragHandle = { SheetGrabber() },
     ) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+        // Always full height, so switching pages never makes the sheet jump
+        Column(Modifier.fillMaxHeight().navigationBarsPadding().padding(bottom = 12.dp)) {
             SoundControls()
         }
     }
@@ -111,7 +113,7 @@ fun SoundControls(scroll: Boolean = true) {
     fun set(change: Prefs.() -> Prefs) = graph.settings.update(change)
     var page by rememberSaveable { mutableIntStateOf(if (fx.orbit > 0f || prefs.fxPreset == FxPreset.EightD.label) PAGE_8D else PAGE_TUNE) }
 
-    Column(Modifier.fillMaxWidth()) {
+    Column(if (scroll) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
         // Title, what's on, and the one switch for all of it
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -148,7 +150,7 @@ fun SoundControls(scroll: Boolean = true) {
         Tabs(page, listOf(stringResource(R.string.fx_tab_8d), stringResource(R.string.fx_tab_tune), stringResource(R.string.fx_tab_eq))) { page = it }
         Spacer(Modifier.height(6.dp))
         val body = Modifier.fillMaxWidth().let { if (scroll) it.verticalScroll(rememberScrollState()) else it }
-        AnimatedContent(page, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "page") { shown ->
+        AnimatedContent(page, modifier = if (scroll) Modifier.weight(1f) else Modifier, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "page") { shown ->
             Column(body.padding(horizontal = 20.dp).alpha(if (prefs.fxOn) 1f else 0.5f)) {
                 when (shown) {
                     PAGE_8D -> EightD(fx, ::change)

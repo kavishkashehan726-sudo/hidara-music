@@ -1,7 +1,7 @@
 [
   {
-    "version": "0.10.0",
-    "date": "2026-12-07",
+    "version": "0.11.0",
+    "date": "2026-12-08",
     "items": [
       {
         "kind": "new",
@@ -13,6 +13,17 @@
         "title": "Sound effects while you listen",
         "text": "The sound effects button on Now Playing now opens every control right there: presets, 8D, Tune (speed, pitch, reverb, bass, drive, stereo width) and a 10-band equalizer with faders you drag up and down. Every change is heard as you make it, without going to Settings."
       },
+      {
+        "kind": "fixed",
+        "title": "Sound over Bluetooth again",
+        "text": "On some phones no sound came out over Bluetooth headphones or speakers while the song still moved along. Bluetooth plays again: the extra sound shaping now steps aside on Bluetooth and comes back on wired or the phone's own speaker."
+      }
+    ]
+  },
+  {
+    "version": "0.10.0",
+    "date": "2026-12-07",
+    "items": [
       {
         "kind": "new",
         "title": "Your Spotify, live",
