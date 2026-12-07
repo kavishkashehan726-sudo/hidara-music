@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -91,6 +92,7 @@ fun ThinSlider(
     left: String,
     right: String,
     modifier: Modifier = Modifier,
+    marker: Float? = null,
     middle: (@Composable () -> Unit)? = null,
 ) {
     var dragging by remember { mutableStateOf(false) }
@@ -126,6 +128,17 @@ fun ThinSlider(
                 Modifier.fillMaxWidth().height(thick).graphicsLayer { scaleX = grow }.clip(CircleShape).background(Ink.faint),
             ) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(shown.coerceIn(0f, 1f)).background(if (dragging) Ink.full else Ink.full.copy(alpha = 0.85f)))
+            }
+            // The Best Part: a small dot over the bar where the most-replayed bit starts
+            if (marker != null && marker in 0f..1f) {
+                val dot = 7.dp
+                Box(
+                    Modifier
+                        .offset(x = (maxWidth - dot) * marker)
+                        .size(dot)
+                        .clip(CircleShape)
+                        .background(if (shown >= marker) Ink.faint else Ink.full),
+                )
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

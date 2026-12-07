@@ -147,6 +147,39 @@ class InnerTube(
         }
     }
 
+    /**
+     * youtube.com's own "next" for a video, asked anonymously: the replay heat map behind the
+     * Best Part only comes with the web client's answer, never YouTube Music's.
+     */
+    suspend fun webNext(videoId: String): JsonObject = withContext(Dispatchers.IO) {
+        val version = "2." + LocalDate.now(ZoneOffset.UTC).minusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE) + ".01.00"
+        val payload = buildJsonObject {
+            putJsonObject("context") {
+                putJsonObject("client") {
+                    put("clientName", "WEB")
+                    put("clientVersion", version)
+                    put("hl", "en")
+                    put("gl", locale.country.ifBlank { "US" })
+                    visitorData?.let { put("visitorData", it) }
+                }
+            }
+            put("videoId", videoId)
+        }
+        val request = Request.Builder()
+            .url("https://www.youtube.com/youtubei/v1/next?prettyPrint=false")
+            .post(payload.toString().toRequestBody(JSON))
+            .header("User-Agent", USER_AGENT)
+            .header("Origin", "https://www.youtube.com")
+            .header("Referer", "https://www.youtube.com/")
+            .header("X-YouTube-Client-Name", "1")
+            .header("X-YouTube-Client-Version", version)
+            .build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw InnerTubeException("YouTube answered ${response.code} to next", response.code)
+            json.parseToJsonElement(response.body.string()).jsonObject
+        }
+    }
+
     /** A plain GET with the account's cookies, for YouTube's play-tracking URLs. */
     suspend fun ping(url: String): Int = withContext(Dispatchers.IO) {
         val account = auth()

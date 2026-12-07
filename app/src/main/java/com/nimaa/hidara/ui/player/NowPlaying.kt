@@ -686,6 +686,13 @@ private fun Deck(
     var effects by remember { mutableStateOf(false) }
     if (effects) EffectsQuickSheet(onDismiss = { effects = false })
     val now = rememberPosition(250)
+    val song by player.current.collectAsState()
+    var bestPart by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(song?.id) {
+        bestPart = null
+        song?.let { bestPart = graph.bestParts.of(it) }
+    }
+    val best = bestPart?.takeIf { duration > 0 && it < duration - 5_000 }
     Column(Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onTouch)) {
         val (left, right) = times(now, duration)
         ThinSlider(
@@ -693,11 +700,15 @@ private fun Deck(
             onSeek = { player.seekTo((it * duration).toLong()); onTouch() },
             left = left,
             right = right,
+            marker = best?.let { it.toFloat() / duration },
             middle = {
                 if (sleepLabel != null) {
                     Text(sleepLabel, style = MaterialTheme.typography.labelMedium, color = Ink.soft, maxLines = 1)
                 } else {
-                    QualityBadge()
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        QualityBadge()
+                        if (best != null) BestPartButton { player.seekTo(best); onTouch() }
+                    }
                 }
             },
         )
@@ -812,6 +823,23 @@ private fun FxHint(onSeen: () -> Unit) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Text(stringResource(R.string.fx_hint), style = MaterialTheme.typography.labelMedium, color = Color.Black, maxLines = 1, softWrap = false)
+    }
+}
+
+/** Jumps to the part of the song people replay most. */
+@Composable
+private fun BestPartButton(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .border(0.5.dp, Ink.faint, RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(painterResource(R.drawable.ph_sparkle_fill), null, tint = Ink.full, modifier = Modifier.size(11.dp))
+        Text(stringResource(R.string.best_part), style = MaterialTheme.typography.labelSmall, color = Ink.full, maxLines = 1)
     }
 }
 
