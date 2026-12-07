@@ -96,12 +96,14 @@ fun LibraryScreen() {
 
     var importing by remember { mutableStateOf(false) }
     if (importing) SpotifyImportDialog(onDismiss = { importing = false })
+    val spotifyLinked by graph.spotifyAccount.linked.collectAsState()
     TabPage(title = stringResource(R.string.title_library)) {
         item(key = "rows") {
             Column(Modifier.padding(top = 4.dp)) {
                 Shelf.entries.forEach { shelf -> LibraryRow(shelf.icon, stringResource(shelf.label)) { nav.libraryShelf(shelf.name) } }
                 LibraryRow(R.drawable.ph_clock_counter_clockwise, stringResource(R.string.history_open)) { nav.history() }
                 LibraryRow(R.drawable.ph_sparkle, stringResource(R.string.tab_wrapped)) { nav.wrapped() }
+                if (spotifyLinked) LibraryRow(R.drawable.ph_list_plus, stringResource(R.string.spl_title)) { nav.spotify() }
                 LibraryRow(R.drawable.ph_playlist, stringResource(R.string.sp_title), divider = false) { importing = true }
             }
             Spacer(Modifier.height(30.dp))

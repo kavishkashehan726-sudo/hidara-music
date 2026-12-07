@@ -72,13 +72,17 @@ private sealed interface Stage {
  * any other.
  */
 @Composable
-fun SpotifyImportDialog(onDismiss: () -> Unit) {
+fun SpotifyImportDialog(
+    onDismiss: () -> Unit,
+    /** A list already chosen (from the linked Spotify account): no link to ask for. */
+    preset: (suspend () -> com.nimaa.hidara.data.spotify.SpotifyList)? = null,
+) {
     val context = LocalContext.current
     val graph = context.graph
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     var link by remember { mutableStateOf("") }
-    var stage by remember { mutableStateOf<Stage>(Stage.Ask) }
+    var stage by remember { mutableStateOf<Stage>(if (preset != null) Stage.Reading else Stage.Ask) }
     var job by remember { mutableStateOf<Job?>(null) }
     val wrong = stringResource(R.string.sp_wrong)
     val broken = stringResource(R.string.sp_failed)
@@ -88,8 +92,12 @@ fun SpotifyImportDialog(onDismiss: () -> Unit) {
         stage = Stage.Reading
         job = scope.launch {
             try {
-                val (kind, id) = graph.spotify.resolve(text) ?: run { stage = Stage.Failed(wrong); return@launch }
-                val list = graph.spotify.fetch(kind, id)
+                val list = if (preset != null) {
+                    preset()
+                } else {
+                    val (kind, id) = graph.spotify.resolve(text) ?: run { stage = Stage.Failed(wrong); return@launch }
+                    graph.spotify.fetch(kind, id)
+                }
                 stage = Stage.Matching(0, list.tracks.size, list.name)
                 val match = graph.spotify.match(list) { done, total -> stage = Stage.Matching(done, total, list.name) }
                 stage = Stage.Done(match)
@@ -111,6 +119,8 @@ fun SpotifyImportDialog(onDismiss: () -> Unit) {
             nav.localPlaylist(id)
         }
     }
+
+    if (preset != null) androidx.compose.runtime.LaunchedEffect(Unit) { start() }
 
     AlertDialog(
         onDismissRequest = { job?.cancel(); onDismiss() },
@@ -185,7 +195,7 @@ fun SpotifyImportDialog(onDismiss: () -> Unit) {
             when (val s = stage) {
                 Stage.Ask -> TextButton(enabled = link.isNotBlank(), onClick = ::start) { Text(stringResource(R.string.sp_start), color = hidara.accent) }
                 is Stage.Done -> TextButton(enabled = s.match.songs.isNotEmpty(), onClick = { keep(s.match) }) { Text(stringResource(R.string.sp_keep), color = hidara.accent) }
-                is Stage.Failed -> TextButton(onClick = { stage = Stage.Ask }) { Text(stringResource(R.string.try_again), color = hidara.accent) }
+                is Stage.Failed -> TextButton(onClick = { if (preset != null) start() else stage = Stage.Ask }) { Text(stringResource(R.string.try_again), color = hidara.accent) }
                 else -> Unit
             }
         },

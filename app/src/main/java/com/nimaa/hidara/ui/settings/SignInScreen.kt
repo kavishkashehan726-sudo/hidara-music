@@ -147,6 +147,11 @@ fun SignInScreen() {
                     factory = { ctx ->
                         CookieManager.getInstance().setAcceptCookie(true)
                         WebView(ctx).apply {
+                            // Sized to the screen, not to its content, so pages built to fill the window lay out
+                            layoutParams = android.view.ViewGroup.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
                             // A clean slate each time: a half-finished earlier attempt can be what Google objects to
                             clearCache(true)
                             clearHistory()

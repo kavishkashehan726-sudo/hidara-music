@@ -192,7 +192,11 @@ fun NowPlaying(song: Song, sheet: PlayerSheetState) {
     // The album's moving cover, when it has one
     var motion by remember(song.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(song.id, prefs.moving, style) {
-        motion = if (prefs.moving && style != PlayerStyle.Vinyl) graph.motion.forSong(song)?.square else null
+        motion = if (prefs.moving && style != PlayerStyle.Vinyl) {
+            graph.motion.forSong(song)?.square ?: graph.spotifyAccount.canvas(song)
+        } else {
+            null
+        }
     }
     // Romanisation and translation under the lines, when asked for
     var extras by remember(song.id) { mutableStateOf<List<String?>>(emptyList()) }

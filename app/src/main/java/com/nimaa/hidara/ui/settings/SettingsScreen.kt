@@ -248,6 +248,36 @@ fun SettingsScreen() {
             GroupGap()
         }
 
+        // Spotify: the person's own library and Canvas
+        item(key = "spotify") {
+            val spotifyLinked by graph.spotifyAccount.linked.collectAsState()
+            val spotifyMe by graph.spotifyAccount.me.collectAsState()
+            GroupedSection(header = "Spotify", footer = stringResource(R.string.spl_footer)) {
+                if (!spotifyLinked) {
+                    GroupRow(
+                        stringResource(R.string.spl_connect), icon = R.drawable.ph_list_plus, iconColor = Tints.green,
+                        subtitle = stringResource(R.string.spl_connect_body), chevron = true, divider = false, onClick = nav::spotifySignIn,
+                    )
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AsyncImage(spotifyMe?.photo, null, Modifier.size(58.dp).clip(CircleShape).background(hidara.bg2))
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(spotifyMe?.name ?: "Spotify", style = MaterialTheme.typography.headlineSmall, color = hidara.fg0)
+                            Text(stringResource(R.string.spl_connected), style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
+                        }
+                    }
+                    androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = hidara.line)
+                    GroupRow(stringResource(R.string.spl_title), icon = R.drawable.ph_list_plus, iconColor = Tints.green, chevron = true, onClick = nav::spotify)
+                    GroupRow(
+                        stringResource(R.string.spl_disconnect), titleColor = hidara.danger, divider = false,
+                        onClick = { graph.spotifyAccount.unlink() },
+                    )
+                }
+            }
+            GroupGap()
+        }
+
         // Performance
         item(key = "performance") {
             GroupedSection(header = stringResource(R.string.set_performance), footer = stringResource(R.string.set_lite_footer)) {

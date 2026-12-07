@@ -580,4 +580,16 @@
     <string name="profile_only_one">Your account has just this one profile</string>
     <string name="profile_now">Now using %1$s</string>
     <string name="profile_failed">Couldn\'t switch profile. Still using the one you had.</string>
+    <string name="spl_title">Your Spotify</string>
+    <string name="spl_connect">Connect Spotify</string>
+    <string name="spl_connect_body">Your playlists and liked songs to bring in, and Canvas clips on the cover</string>
+    <string name="spl_connected">Connected</string>
+    <string name="spl_disconnect">Disconnect Spotify</string>
+    <string name="spl_footer">Songs always play from YouTube Music. Only Spotify\'s sign-in cookie is kept, sealed on this phone.</string>
+    <string name="spl_signin_title">Connect Spotify</string>
+    <string name="spl_signin_note">Sign in on Spotify\'s own page. hidara never sees your password.</string>
+    <string name="spl_checking">Checking with Spotify…</string>
+    <string name="spl_failed">Spotify didn\'t finish signing in. Try again.</string>
+    <string name="spl_done">Connected to Spotify as %1$s</string>
+    <string name="spl_library_note">Your playlists as Spotify has them now. Open one to find its songs on YouTube Music and keep them as a playlist.</string>
 </resources>

@@ -215,7 +215,7 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
         }
     }
 
-    val showBar = route != "signin" && route != "account"
+    val showBar = route != "signin" && route != "spotify-signin" && route != "account"
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomInset = if (showBar) tabBarReach(current != null) + navInset + 14.dp else navInset
     val pad = PaddingValues(bottom = bottomInset)
@@ -298,6 +298,8 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                         composable("settings") { SettingsScreen() }
                         composable("effects") { EffectsScreen() }
                         composable("signin") { Box(Modifier.padding(pad)) { SignInScreen() } }
+                        composable("spotify-signin") { Box(Modifier.padding(pad)) { com.nimaa.hidara.ui.library.SpotifySignInScreen() } }
+                        composable("spotify") { com.nimaa.hidara.ui.library.SpotifyLibraryScreen() }
                         composable("account") { com.nimaa.hidara.ui.account.AccountFlow(onDone = { nav.back() }) }
                         composable("profile") { com.nimaa.hidara.ui.account.ProfileScreen() }
                     }

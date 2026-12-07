@@ -170,6 +170,7 @@ class AppGraph(private val app: Application) {
     val lyrics = LyricsRepository(http, music, db.lyrics())
     val motion = com.nimaa.hidara.data.motion.MotionCovers(http)
     val spotify = com.nimaa.hidara.data.spotify.SpotifyImport(http, music)
+    val spotifyAccount = com.nimaa.hidara.data.spotify.SpotifyAccount(app, http)
     val device = DeviceMusic(app)
     val downloads = Downloads(app, library)
     val ytm = YtmSync(scope, innerTube, music, account, library, settings)
