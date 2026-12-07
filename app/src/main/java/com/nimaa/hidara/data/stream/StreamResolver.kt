@@ -44,20 +44,56 @@ class NewPipeDownloader(private val client: OkHttpClient) : Downloader() {
             builder.removeHeader(name)
             values.forEach { builder.addHeader(name, it) }
         }
+        val saved = playerFile(request)
+        saved?.takeIf { it.isFile }?.let { file ->
+            runCatching { file.readText() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { text ->
+                file.setLastModified(System.currentTimeMillis())
+                return Response(200, "OK", emptyMap(), text, request.url())
+            }
+        }
         client.newCall(builder.build()).execute().use { response ->
             if (response.code == 429) throw ReCaptchaException("reCaptcha challenge requested", request.url())
+            val text = response.body.string()
+            if (saved != null && response.code == 200 && text.isNotEmpty()) keep(saved, text)
             return Response(
                 response.code,
                 response.message,
                 response.headers.toMultimap(),
-                response.body.string(),
+                text,
                 response.request.url.toString(),
             )
         }
     }
 
+    /**
+     * YouTube's player code is a few megabytes and the first solve of it takes seconds, so each
+     * version of it is kept on disk. Its address names the version, so a kept copy is never stale.
+     */
+    private fun playerFile(request: org.schabi.newpipe.extractor.downloader.Request): java.io.File? {
+        val dir = playerDir ?: return null
+        if (request.httpMethod() != "GET") return null
+        val version = PLAYER_JS.find(request.url())?.groupValues ?: return null
+        val name = (version[1] + "-" + version[2]).replace(Regex("[^A-Za-z0-9_.-]"), "_").take(120)
+        return java.io.File(dir, "$name.js")
+    }
+
+    private fun keep(file: java.io.File, text: String) = runCatching {
+        file.parentFile?.mkdirs()
+        val part = java.io.File(file.parentFile, file.name + ".part")
+        part.writeText(text)
+        part.renameTo(file)
+        // Only the newest few versions are worth keeping
+        file.parentFile?.listFiles { f -> f.name.endsWith(".js") }
+            ?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { it.delete() }
+    }
+
     companion object {
         const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
+
+        /** Where YouTube's player code is kept between launches; set once by the app. */
+        @Volatile var playerDir: java.io.File? = null
+
+        private val PLAYER_JS = Regex("""/s/player/([A-Za-z0-9_-]+)/(.+?\.js)(?:$|\?)""")
     }
 }
 
@@ -124,6 +160,9 @@ class StreamResolver(
     @Volatile private var winnerAt = 0L
     @Volatile private var allFailedAt = 0L
 
+    /** Songs YouTube said it can't play (removed, private, region-locked), and when, so asking again waits a while. */
+    private val unplayable = ConcurrentHashMap<String, Pair<Long, StreamUnavailableException>>()
+
     /** YouTube's visitor id. Without one, several clients answer with the bot check even on a home connection. */
     @Volatile private var visitor: String? = null
     @Volatile private var visitorAt = 0L
@@ -136,6 +175,16 @@ class StreamResolver(
         allFailedAt = 0
         winner = null
         visitor = null
+        unplayable.clear()
+    }
+
+    /**
+     * Gets what the first song needs before one is pressed: the visitor id, and on Wi-Fi or another
+     * unmetered link YouTube's player code too (it's kept on disk, so this is usually free). Blocking.
+     */
+    fun warmUp(unmetered: Boolean) {
+        runCatching { visitor() }
+        if (unmetered) runCatching { YoutubeJavaScriptPlayerManager.getSignatureTimestamp(WARM_VIDEO) }
     }
 
     init {
@@ -182,6 +231,10 @@ class StreamResolver(
     }
 
     private fun extract(videoId: String, quality: StreamQuality): ResolvedStream {
+        unplayable[videoId]?.let { (at, verdict) ->
+            if (System.currentTimeMillis() - at < UNPLAYABLE_MS) throw verdict
+            unplayable.remove(videoId)
+        }
         val signedIn = auth() != null
         if (System.currentTimeMillis() - allFailedAt < FAIL_FAST_MS) throw BotCheckException(signedIn, onVpn())
         var botCheck = false
@@ -205,11 +258,14 @@ class StreamResolver(
                 return stream
             } catch (e: Exception) {
                 last = e
+                runCatching { android.util.Log.i("hidara", "route $route${if (fresh) " (fresh)" else ""}: ${e.javaClass.simpleName}: ${e.message?.take(160)}") }
                 val bot = isBotCheck(e)
                 botCheck = botCheck || bot
                 // A song that's private, removed or region-locked won't play by any other route either
                 if (route == Route.NewPipe && !bot && e is ContentNotAvailableException) {
-                    throw StreamUnavailableException("This song isn't available on YouTube: ${e.message}", e)
+                    val verdict = StreamUnavailableException("This song isn't available on YouTube: ${e.message}", e)
+                    unplayable[videoId] = System.currentTimeMillis() to verdict
+                    throw verdict
                 }
             }
         }
@@ -254,6 +310,7 @@ class StreamResolver(
             bitrate = kbps(stream),
             expiresAt = expiry(url),
             durationMs = info.duration * 1000,
+            headers = headersFor(url),
         )
     }
 
@@ -301,9 +358,14 @@ class StreamResolver(
         return id ?: visitor
     }
 
-    private fun innerTube(c: Client, videoId: String, quality: StreamQuality, account: YtmAuth?): ResolvedStream {
+    private fun innerTube(
+        c: Client,
+        videoId: String,
+        quality: StreamQuality,
+        account: YtmAuth?,
+        visitorId: String? = if (account == null) visitor() else null,
+    ): ResolvedStream {
         val sts = if (c.needsPlayerJs) YoutubeJavaScriptPlayerManager.getSignatureTimestamp(videoId) else null
-        val visitorId = if (account == null) visitor() else null
         val body = buildJsonObject {
             putJsonObject("context") {
                 putJsonObject("client") {
@@ -377,7 +439,7 @@ class StreamResolver(
             bitrate = (chosen["bitrate"]?.jsonPrimitive?.intOrNull ?: 0) / 1000,
             expiresAt = expiry(url),
             durationMs = duration,
-            headers = c.userAgent?.let { mapOf("User-Agent" to it) }.orEmpty(),
+            headers = headersFor(url),
             via = c.name.lowercase() + if (account != null) "+account" else "",
         )
     }
@@ -405,9 +467,15 @@ class StreamResolver(
         return YoutubeJavaScriptPlayerManager.getUrlWithThrottlingParameterDeobfuscated(videoId, signed)
     }
 
-    /** A candidate must actually serve audio bytes before it's trusted (some routes give URLs that 403). */
+    /**
+     * A candidate must actually serve audio bytes before it's trusted (some routes give URLs that 403).
+     * The two bytes asked for sit past the first megabyte: some addresses serve the start of a song
+     * and then refuse the rest, which would stop the song partway.
+     */
     private fun probe(stream: ResolvedStream) {
-        val request = Request.Builder().url(stream.url).header("Range", "bytes=0-1")
+        val size = CLEN.find(stream.url)?.groupValues?.get(1)?.toLongOrNull() ?: 0
+        val at = if (size > DEEP_PROBE + 2) DEEP_PROBE else 0
+        val request = Request.Builder().url(stream.url).header("Range", "bytes=$at-${at + 1}")
             .apply { stream.headers.forEach { (k, v) -> header(k, v) } }
             .build()
         client.newCall(request).execute().use { r ->
@@ -420,9 +488,43 @@ class StreamResolver(
         private const val STICKY_MS = 30 * 60_000L
         private const val FAIL_FAST_MS = 5 * 60_000L
         private const val VISITOR_TTL_MS = 6 * 3600_000L
+        private const val UNPLAYABLE_MS = 10 * 60_000L
+        private const val DEEP_PROBE = 1_100_000L
+        private val CLEN = Regex("""[?&]clen=(\d+)""")
+
+        /** Any long-lived public video; only used to fetch the current player code. */
+        private const val WARM_VIDEO = "jNQXAC9IVRw"
         private val EXPIRE = Regex("""[?&]expire=(\d+)""")
         private val VISITOR = Regex(""""(Cg[A-Za-z0-9_%-]{20,})"""")
         private val JSON_TYPE = "application/json".toMediaType()
+
+        private const val IOS_AGENT = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+
+        /**
+         * The headers to fetch a stream address with. YouTube checks that the bytes are asked for by
+         * the same kind of app that asked for the address (the address names it in its c= part), so a
+         * phone app's address gets that app's User-Agent and a web address gets a browser's, with the
+         * page it came from.
+         */
+        fun headersFor(url: String): Map<String, String> {
+            val client = CLIENT_PARAM.find(url)?.groupValues?.get(1)?.uppercase().orEmpty()
+            val app = listOf(IOS_PRODUCER, VISIONOS, ANDROID_VR, ANDROID).firstOrNull { it.name == client }
+            return when {
+                app?.userAgent != null -> mapOf("User-Agent" to app.userAgent)
+                client.startsWith("IOS") -> mapOf("User-Agent" to IOS_AGENT)
+                client.startsWith("ANDROID") -> mapOf("User-Agent" to ANDROID.userAgent!!)
+                client == "WEB_REMIX" -> web("https://music.youtube.com")
+                else -> web("https://www.youtube.com")
+            }
+        }
+
+        private fun web(origin: String) = mapOf(
+            "User-Agent" to NewPipeDownloader.USER_AGENT,
+            "Origin" to origin,
+            "Referer" to "$origin/",
+        )
+
+        private val CLIENT_PARAM = Regex("""[?&]c=([A-Za-z0-9_]+)""")
 
         private val IOS_PRODUCER = Client(
             name = "IOS_PRODUCER", version = "0.147.945", id = 92, host = "www.youtube.com",

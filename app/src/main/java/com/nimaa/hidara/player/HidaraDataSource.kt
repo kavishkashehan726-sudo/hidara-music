@@ -31,7 +31,7 @@ class HidaraDataSourceFactory(
     private val local = DefaultDataSource.Factory(context)
     private val remote = CacheDataSource.Factory()
         .setCache(cache)
-        .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(http))
+        .setUpstreamDataSourceFactory(ChunkedDataSource.Companion.Factory(OkHttpDataSource.Factory(http)))
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
     /**

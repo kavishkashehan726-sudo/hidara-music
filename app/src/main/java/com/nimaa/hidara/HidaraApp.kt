@@ -50,7 +50,13 @@ class HidaraApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        com.nimaa.hidara.data.stream.NewPipeDownloader.playerDir = File(cacheDir, "player")
         graph = AppGraph(this)
+        // Ready for the first song before one is pressed, without slowing the launch
+        graph.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.delay(1_500)
+            graph.streams.warmUp(graph.unmetered())
+        }
         // Back in front: catch up with the account (at most every few minutes)
         graph.scope.launch { visible.collect { if (it) graph.sync.resumed() } }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
@@ -92,7 +98,21 @@ class AppGraph(private val app: Application) {
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .dns(com.nimaa.hidara.data.stream.SameFamilyDns)
         .build()
+
+    /**
+     * Song bytes get their own connections, so a stalled download never holds up a page loading,
+     * and a request that hangs on a weak link or a tunnel gives up and is asked again.
+     */
+    private val mediaHttp: OkHttpClient = http.newBuilder()
+        .connectionPool(okhttp3.ConnectionPool())
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
+
+    /** Asking YouTube for a song's address: never longer than this, so a dead tunnel fails fast. */
+    private val resolverHttp: OkHttpClient = http.newBuilder().callTimeout(30, TimeUnit.SECONDS).build()
 
     val settings = Settings(app, scope)
     val db = HidaraDb.open(app)
@@ -104,7 +124,7 @@ class AppGraph(private val app: Application) {
     val innerTube = InnerTube(http, auth = { account.current }, onCookies = account::refresh)
     val music = YouTubeMusic(innerTube)
     val streams = StreamResolver(
-        if (BuildConfig.DEBUG) DebugBotCheck.wrap(app, http) else http,
+        if (BuildConfig.DEBUG) DebugBotCheck.wrap(app, resolverHttp) else resolverHttp,
         quality = { if (onWifi()) settings.prefs.value.qualityWifi else settings.prefs.value.qualityMobile },
         downloadQuality = { settings.prefs.value.downloadQuality },
         auth = { account.current },
@@ -143,7 +163,7 @@ class AppGraph(private val app: Application) {
         SimpleCache(File(app.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(mb * 1024 * 1024), StandaloneDatabaseProvider(app))
     }
 
-    val dataSources by lazy { HidaraDataSourceFactory(app, http, audioCache, streams, downloads) }
+    val dataSources by lazy { HidaraDataSourceFactory(app, mediaHttp, audioCache, streams, downloads) }
 
     fun audioCacheBytes(): Long = runCatching { audioCache.cacheSpace }.getOrDefault(0)
 
@@ -159,6 +179,8 @@ class AppGraph(private val app: Application) {
     }
 
     /** Wi-Fi quality applies on any connection that isn't metered. */
+    fun unmetered(): Boolean = onWifi()
+
     private fun onWifi(): Boolean {
         val cm = app.getSystemService(ConnectivityManager::class.java) ?: return true
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return true
