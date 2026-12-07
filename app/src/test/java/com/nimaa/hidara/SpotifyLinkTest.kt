@@ -28,3 +28,24 @@ class SpotifyLinkTest {
         assertEquals("cafe del mar", SpotifyImport.norm("Café del  Mar"))
     }
 }
+
+class ArtistFromTitleTest {
+    private fun names(title: String, artists: List<String>) =
+        com.nimaa.hidara.data.innertube.Parse.artistsOrFromTitle(title, artists.map { com.nimaa.hidara.data.model.ArtistRef(it) }).map { it.name }
+
+    @org.junit.Test
+    fun keepsRealArtists() {
+        org.junit.Assert.assertEquals(listOf("Rica sneakers"), names("SALVIA PALTH - I WAS ALL OVER HER (SLOWED)", listOf("Rica sneakers")))
+    }
+
+    @org.junit.Test
+    fun readsTheTitleWhenTheChannelIsASymbol() {
+        org.junit.Assert.assertEquals(listOf("salvia palth"), names("salvia palth - i was all over her (slowed)", listOf("   ꨄ︎")))
+        org.junit.Assert.assertEquals(listOf("Alex", "Max"), names("Alex x Max - song", emptyList()))
+    }
+
+    @org.junit.Test
+    fun keepsWhatThereIsWhenTheTitleSaysNothing() {
+        org.junit.Assert.assertEquals(listOf("   ꨄ︎"), names("I was all over her- slowed", listOf("   ꨄ︎")))
+    }
+}

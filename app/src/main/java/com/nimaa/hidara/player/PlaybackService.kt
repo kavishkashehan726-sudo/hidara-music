@@ -68,6 +68,7 @@ class PlaybackService : MediaSessionService() {
     private val scope = MainScope()
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaSession
+    private val preloader by lazy { Preloader(this, scope, { player }, graph.streams, graph.dataSources) }
     private val tap = BeatTap()
     private val fx = FxProcessor()
     private var effects: AudioEffects? = null
@@ -99,7 +100,12 @@ class PlaybackService : MediaSessionService() {
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
         }
+        // Audio is small: keep more of it ahead (up to 90 s), so a link that stalls or drops for a while is ridden out
+        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(30_000, 90_000, 1_500, 4_000)
+            .build()
         player = ExoPlayer.Builder(this, renderers)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(graph.dataSources))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
@@ -145,6 +151,7 @@ class PlaybackService : MediaSessionService() {
         playing = false
         finishListen()
         saveQueue()
+        preloader.stop()
         session.release()
         player.release()
         effects?.release()
@@ -191,6 +198,7 @@ class PlaybackService : MediaSessionService() {
             listening?.let { song -> scope.launch { applyLevelling(song) } }
             topUpAutoplay()
             saveQueue()
+            preloader.refresh()
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -198,12 +206,15 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
-            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) saveQueue()
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                saveQueue()
+                preloader.refresh()
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             playing = isPlaying
-            if (!isPlaying) saveQueue()
+            if (!isPlaying) saveQueue() else preloader.refresh()
         }
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) {

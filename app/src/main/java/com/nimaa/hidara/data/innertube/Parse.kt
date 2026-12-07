@@ -35,6 +35,23 @@ internal object Parse {
         else -> url
     }
 
+    /**
+     * Uploads (covers, remixes, "slowed" edits) often have no artist credit, only the uploader's channel, and
+     * some channels are named with a single symbol. Then the artist is read from a title written as
+     * "Artist - Song" when there is one; otherwise what YouTube gave is kept.
+     */
+    fun artistsOrFromTitle(title: String, artists: List<ArtistRef>): List<ArtistRef> {
+        val meaningful = artists.filter { a -> a.name.count { it.isLetterOrDigit() } >= 2 }
+        if (meaningful.isNotEmpty()) return artists
+        val named = TITLE_ARTIST.find(title)?.groupValues?.get(1)?.trim()
+            ?.takeIf { it.count { c -> c.isLetterOrDigit() } >= 2 && it.length <= 60 }
+            ?: return artists
+        return named.split(Regex("""\s*(?:,|&|\bx\b|\bfeat\.|\bft\.)\s*""", RegexOption.IGNORE_CASE))
+            .map { it.trim() }.filter { it.isNotEmpty() }.map { ArtistRef(it) }
+    }
+
+    private val TITLE_ARTIST = Regex("""^\s*(.+?)\s+[-–—~|]\s+\S""")
+
     fun durationMs(text: String?): Long? {
         if (text == null || !DURATION.matches(text)) return null
         return text.split(':').fold(0L) { total, part -> total * 60 + part.toLong() } * 1000
@@ -128,7 +145,7 @@ internal object Parse {
             return Song(
                 id = videoId,
                 title = title,
-                artists = line.artists,
+                artists = artistsOrFromTitle(title, line.artists),
                 album = line.album ?: rest.firstNotNullOfOrNull { it.album },
                 durationMs = line.durationMs ?: rest.firstNotNullOfOrNull { it.durationMs } ?: durationMs(fixed),
                 thumbnail = thumb,
@@ -151,7 +168,7 @@ internal object Parse {
             val line = byline(subtitle)
             val videoType = r.at("navigationEndpoint", "watchEndpoint", "watchEndpointMusicSupportedConfigs",
                 "watchEndpointMusicConfig", "musicVideoType").str
-            return Song(videoId, title, line.artists, line.album, line.durationMs, thumb,
+            return Song(videoId, title, artistsOrFromTitle(title, line.artists), line.album, line.durationMs, thumb,
                 isVideo = videoType != null && videoType != "MUSIC_VIDEO_TYPE_ATV")
         }
         val id = browseId(r) ?: return null
@@ -165,10 +182,11 @@ internal object Parse {
             ?: return null
         val id = r.at("videoId").str ?: return null
         val line = byline(r.at("longBylineText", "runs"))
+        val title = r.at("title").text ?: return null
         return Song(
             id = id,
-            title = r.at("title").text ?: return null,
-            artists = line.artists,
+            title = title,
+            artists = artistsOrFromTitle(title, line.artists),
             album = line.album,
             durationMs = durationMs(r.at("lengthText").text),
             thumbnail = thumbnail(r.at("thumbnail", "thumbnails")),
@@ -206,7 +224,7 @@ internal object Parse {
         val videoId = titleRun.at("navigationEndpoint", "watchEndpoint", "videoId").str
         if (videoId != null) {
             val line = byline(r.at("subtitle", "runs"))
-            return Song(videoId, title, line.artists, line.album, line.durationMs, thumb)
+            return Song(videoId, title, artistsOrFromTitle(title, line.artists), line.album, line.durationMs, thumb)
         }
         val id = titleRun.at("navigationEndpoint", "browseEndpoint", "browseId").str ?: return null
         return itemForBrowse(id, title, r.at("subtitle", "runs"), thumb, pageType(titleRun))

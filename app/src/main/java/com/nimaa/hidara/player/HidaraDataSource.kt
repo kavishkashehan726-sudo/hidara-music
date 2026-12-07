@@ -34,6 +34,29 @@ class HidaraDataSourceFactory(
         .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(http))
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
+    /**
+     * Downloads the first [bytes] of a song into the cache, under the same key playback uses, so that when it
+     * is played the start is already there. Blocks; run it off the main thread and cancel the job to stop.
+     */
+    fun warm(videoId: String, bytes: Long, onWriter: (androidx.media3.datasource.cache.CacheWriter) -> Unit = {}) {
+        if (downloads.fileFor(videoId) != null) return
+        val stream = resolver.resolveBlocking(videoId)
+        val spec = DataSpec.Builder()
+            .setUri(stream.url)
+            .setKey("yt:$videoId")
+            .setPosition(0)
+            .setLength(bytes)
+            .setHttpRequestHeaders(stream.headers)
+            .build()
+        val writer = androidx.media3.datasource.cache.CacheWriter(remote.createDataSource(), spec, ByteArray(64 * 1024), null)
+        onWriter(writer)
+        try {
+            writer.cache()
+        } catch (e: java.io.InterruptedIOException) {
+            // Cancelled: the song changed
+        }
+    }
+
     override fun createDataSource(): DataSource =
         Routing(local.createDataSource(), remote.createDataSource(), resolver, downloads)
 
