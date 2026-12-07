@@ -68,6 +68,10 @@ class PlaybackService : MediaSessionService() {
         /** Whether music is playing right now; an update never installs over it. */
         @Volatile
         var playing = false
+
+        /** The running player, for the home-screen widget's buttons. */
+        val live: PlaybackService? get() = current?.get()
+        private var current: java.lang.ref.WeakReference<PlaybackService>? = null
             private set
     }
 
@@ -122,6 +126,7 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(listener)
+        current = java.lang.ref.WeakReference(this)
         // Audio only: a fallback stream can be a music video file, and its picture is never shown
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
@@ -156,10 +161,12 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        current = null
         playing = false
         finishListen()
         saveQueue()
         preloader.stop()
+        PlayerWidget.update(this, player.currentMediaItem?.let(MediaItems::toSong), false)
         session.release()
         player.release()
         effects?.release()
@@ -238,6 +245,7 @@ class PlaybackService : MediaSessionService() {
             preloader.refresh()
             pushHandoff()
             refreshButtons()
+            PlayerWidget.update(this@PlaybackService, listening, player.playWhenReady)
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = refreshButtons()
@@ -258,6 +266,7 @@ class PlaybackService : MediaSessionService() {
             if (!isPlaying) saveQueue() else preloader.refresh()
             // A real pause, not a buffer: the other device can carry on from here
             if (!isPlaying && !player.playWhenReady) pushHandoff()
+            PlayerWidget.update(this@PlaybackService, player.currentMediaItem?.let(MediaItems::toSong), player.playWhenReady)
         }
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -308,6 +317,15 @@ class PlaybackService : MediaSessionService() {
     }
 
     @Volatile private var liked: Set<String> = emptySet()
+
+    /** A button on the home-screen widget. */
+    fun fromWidget(action: String) {
+        when (action) {
+            PlayerWidget.PAUSE -> player.pause()
+            PlayerWidget.NEXT -> if (player.hasNextMediaItem()) player.seekToNextMediaItem()
+            PlayerWidget.PREVIOUS -> player.seekToPrevious()
+        }
+    }
 
     /** Like and shuffle on the notification, the lock screen and the car, showing where each stands. */
     private fun refreshButtons() {
