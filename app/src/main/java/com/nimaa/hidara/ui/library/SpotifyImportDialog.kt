@@ -126,7 +126,7 @@ fun SpotifyImportDialog(onDismiss: () -> Unit) {
                     Stage.Ask -> Column {
                         Text(stringResource(R.string.sp_body), style = MaterialTheme.typography.bodySmall, color = hidara.fg1)
                         Spacer(Modifier.height(14.dp))
-                        Field(link, { link = it }, stringResource(R.string.sp_link), R.drawable.ph_spotify_logo, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, onAction = { if (link.isNotBlank()) start() }, hint = "open.spotify.com/playlist/…")
+                        Field(link, { link = it }, stringResource(R.string.sp_link), R.drawable.ph_playlist, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, onAction = { if (link.isNotBlank()) start() }, hint = "open.spotify.com/playlist/…")
                         Spacer(Modifier.height(8.dp))
                         Text(
                             stringResource(R.string.sp_paste), style = MaterialTheme.typography.labelLarge, color = hidara.accent,

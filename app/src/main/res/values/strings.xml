@@ -218,6 +218,11 @@
     <string name="about_place">Made in Sri Lanka, for music lovers everywhere.</string>
     <string name="about_licenses">Open-source licenses ›</string>
     <string name="licenses_title">Open-source licenses</string>
+    <string name="legal_privacy">Privacy</string>
+    <string name="legal_terms">Terms</string>
+    <string name="legal_contact">Contact</string>
+    <string name="legal_contact_body">%1$s, for takedowns, data requests and anything else</string>
+    <string name="legal_agree">By making an account you agree to the</string>
     <string name="licenses_note">hidara is built with these. Thank you to everyone who makes them.</string>
     <string name="licenses_lyrics">Lyrics come from LRCLIB and YouTube Music.</string>
     <string name="set_account">YouTube Music</string>

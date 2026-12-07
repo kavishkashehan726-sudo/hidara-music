@@ -329,6 +329,8 @@ private fun SignUp(onBack: () -> Unit, onSwitch: () -> Unit, onCreated: (String,
         FormButton(stringResource(R.string.acc_create), busy = busy, enabled = ready, shake = shake, onClick = ::submit)
         Spacer(Modifier.height(10.dp))
         QuietButton(stringResource(R.string.acc_have_account), onSwitch)
+        Spacer(Modifier.height(14.dp))
+        com.nimaa.hidara.ui.settings.LegalLinks(stringResource(R.string.legal_agree))
     }
 }
 

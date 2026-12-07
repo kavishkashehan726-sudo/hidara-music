@@ -102,7 +102,7 @@ fun LibraryScreen() {
                 Shelf.entries.forEach { shelf -> LibraryRow(shelf.icon, stringResource(shelf.label)) { nav.libraryShelf(shelf.name) } }
                 LibraryRow(R.drawable.ph_clock_counter_clockwise, stringResource(R.string.history_open)) { nav.history() }
                 LibraryRow(R.drawable.ph_sparkle, stringResource(R.string.tab_wrapped)) { nav.wrapped() }
-                LibraryRow(R.drawable.ph_spotify_logo, stringResource(R.string.sp_title), divider = false) { importing = true }
+                LibraryRow(R.drawable.ph_playlist, stringResource(R.string.sp_title), divider = false) { importing = true }
             }
             Spacer(Modifier.height(30.dp))
             SectionHeader(stringResource(R.string.library_your_playlists), onMore = { nav.libraryShelf(Shelf.Playlists.name) })
@@ -255,7 +255,7 @@ private fun PlaylistsList() {
             title = stringResource(R.string.sp_title), subtitle = stringResource(R.string.sp_row_body),
             art = {
                 Box(Modifier.size(56.dp).clip(MaterialTheme.shapes.small).background(hidara.bg1), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ph_spotify_logo), null, tint = hidara.accent)
+                    Icon(painterResource(R.drawable.ph_playlist), null, tint = hidara.accent)
                 }
             },
             titleColor = hidara.accent,

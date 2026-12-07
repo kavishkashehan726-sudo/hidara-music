@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nimaa.hidara.R
@@ -169,7 +170,7 @@ fun SettingsScreen() {
                         subtitle = stringResource(R.string.set_account_signed_out_short), chevron = true, onClick = nav::signIn,
                     )
                     GroupRow(stringResource(R.string.import_link), icon = R.drawable.ph_playlist_fill, iconColor = Tints.pink, chevron = true, onClick = { importing = true })
-                    GroupRow(stringResource(R.string.sp_title), icon = R.drawable.ph_spotify_logo, iconColor = Tints.green, chevron = true, divider = false, onClick = { importingSpotify = true })
+                    GroupRow(stringResource(R.string.sp_title), icon = R.drawable.ph_list_plus, iconColor = Tints.teal, chevron = true, divider = false, onClick = { importingSpotify = true })
                 } else {
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         AsyncImage(account?.photo, null, Modifier.size(58.dp).clip(CircleShape).background(hidara.bg2))
@@ -348,10 +349,39 @@ fun SettingsScreen() {
                 AboutCard()
                 androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = hidara.line)
                 GroupRow(stringResource(R.string.about_version_row), value = com.nimaa.hidara.data.update.currentVersionLabel)
-                GroupRow(stringResource(R.string.licenses_title), chevron = true, divider = false, onClick = nav::licenses)
+                GroupRow(stringResource(R.string.licenses_title), chevron = true, onClick = nav::licenses)
+                val links = androidx.compose.ui.platform.LocalUriHandler.current
+                GroupRow(stringResource(R.string.legal_privacy), chevron = true, onClick = { runCatching { links.openUri(PRIVACY_URL) } })
+                GroupRow(stringResource(R.string.legal_terms), chevron = true, onClick = { runCatching { links.openUri(TERMS_URL) } })
+                GroupRow(stringResource(R.string.legal_contact), subtitle = stringResource(R.string.legal_contact_body, CONTACT_EMAIL), divider = false, onClick = {
+                    runCatching { links.openUri("mailto:$CONTACT_EMAIL") }
+                })
             }
         }
     }
+}
+
+const val PRIVACY_URL = "https://hidara.pages.dev/privacy"
+const val TERMS_URL = "https://hidara.pages.dev/terms"
+const val CONTACT_EMAIL = "tnduenox@gmail.com"
+
+/** One small line under a form, "By making an account you agree to the Terms and the Privacy page", both links. */
+@Composable
+fun LegalLinks(lead: String, modifier: Modifier = Modifier) {
+    val links = androidx.compose.ui.platform.LocalUriHandler.current
+    val terms = stringResource(R.string.legal_terms)
+    val privacy = stringResource(R.string.legal_privacy)
+    val text = androidx.compose.ui.text.buildAnnotatedString {
+        append(lead)
+        append(" ")
+        withLink(androidx.compose.ui.text.LinkAnnotation.Url(TERMS_URL, androidx.compose.ui.text.TextLinkStyles(androidx.compose.ui.text.SpanStyle(color = hidara.accent)))) { append(terms) }
+        append(" · ")
+        withLink(androidx.compose.ui.text.LinkAnnotation.Url(PRIVACY_URL, androidx.compose.ui.text.TextLinkStyles(androidx.compose.ui.text.SpanStyle(color = hidara.accent)))) { append(privacy) }
+    }
+    Text(
+        text, style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth(),
+    )
 }
 
 /** A rounded grey card for a group of controls (the sound effects). */
