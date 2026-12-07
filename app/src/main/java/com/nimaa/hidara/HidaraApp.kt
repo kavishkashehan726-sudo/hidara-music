@@ -149,6 +149,9 @@ class AppGraph(private val app: Application) {
         downloadQuality = { settings.prefs.value.downloadQuality },
         auth = { account.current },
         onVpn = { onVpn() },
+        songInfo = { id ->
+            kotlinx.coroutines.runBlocking { db.songs().get(id) }?.let { it.title to it.artistNames.replace("\u001F", " ") }
+        },
     ).also { if (BuildConfig.DEBUG) DebugBotCheck.attach(app, it) }
 
     init {

@@ -3,6 +3,7 @@ package com.nimaa.hidara.ui.player
 import android.content.Context
 import android.media.AudioManager
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -13,12 +14,17 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -85,6 +91,11 @@ internal object Ink {
  * time under its start and the time left under its end. [middle] sits
  * between the two (a problem, the source).
  */
+private const val SHEEN_SWEEP_MS = 1_200
+private const val SHEEN_BAND = 0.34f
+private const val LOADING_MIN_MS = 500L
+private const val SHEEN_MORPH_MS = 340
+
 @Composable
 fun ThinSlider(
     progress: Float,
@@ -93,6 +104,7 @@ fun ThinSlider(
     right: String,
     modifier: Modifier = Modifier,
     marker: Float? = null,
+    buffering: Boolean = false,
     middle: (@Composable () -> Unit)? = null,
 ) {
     var dragging by remember { mutableStateOf(false) }
@@ -100,6 +112,20 @@ fun ThinSlider(
     val shown = if (dragging) dragAt else progress
     val thick by animateDpAsState(if (dragging) 10.dp else 5.dp, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "thick")
     val haptics = LocalHapticFeedback.current
+    // The sheen holds for a minimum beat so a quick buffer doesn't blink
+    var sheenVisible by remember { mutableStateOf(buffering) }
+    var sheenStart by remember { mutableStateOf(System.nanoTime()) }
+    LaunchedEffect(buffering) {
+        if (buffering) {
+            sheenStart = System.nanoTime()
+            sheenVisible = true
+        } else {
+            val remaining = LOADING_MIN_MS - (System.nanoTime() - sheenStart) / 1_000_000L
+            if (remaining > 0) delay(remaining)
+            sheenVisible = false
+        }
+    }
+    val fillFactor by animateFloatAsState(if (sheenVisible) 0f else 1f, tween(SHEEN_MORPH_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "fillFactor")
     Column(modifier) {
         BoxWithConstraints(
             Modifier
@@ -127,7 +153,19 @@ fun ThinSlider(
             Box(
                 Modifier.fillMaxWidth().height(thick).graphicsLayer { scaleX = grow }.clip(CircleShape).background(Ink.faint),
             ) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(shown.coerceIn(0f, 1f)).background(if (dragging) Ink.full else Ink.full.copy(alpha = 0.85f)))
+                val filled = shown.coerceIn(0f, 1f) * fillFactor
+                if (filled > 0f) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(filled).background(if (dragging) Ink.full else Ink.full.copy(alpha = 0.85f)))
+                }
+            }
+            // Traveling sheen while buffering: a band of light sweeping the bar
+            androidx.compose.animation.AnimatedVisibility(
+                visible = sheenVisible,
+                enter = fadeIn(tween(SHEEN_MORPH_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                    scaleIn(tween(SHEEN_MORPH_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing), initialScale = 0f, transformOrigin = TransformOrigin(0f, 0.5f)),
+                exit = fadeOut(tween(SHEEN_MORPH_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
+            ) {
+                BufferingSheen(thick)
             }
             // The Best Part: a small dot over the bar where the most-replayed bit starts
             if (marker != null && marker in 0f..1f) {
@@ -146,6 +184,34 @@ fun ThinSlider(
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { middle?.invoke() }
             Text(right, style = MaterialTheme.typography.labelMedium, color = if (dragging) Ink.full else Ink.soft, textAlign = TextAlign.End, modifier = Modifier.width(56.dp))
         }
+    }
+}
+
+/** A band of light that travels the bar's full width while buffering. */
+@Composable
+private fun BufferingSheen(height: androidx.compose.ui.unit.Dp) {
+    val transition = rememberInfiniteTransition(label = "sheen")
+    val sweep by transition.animateFloat(
+        initialValue = -SHEEN_BAND,
+        targetValue = 1f + SHEEN_BAND,
+        animationSpec = infiniteRepeatable(tween(SHEEN_SWEEP_MS, easing = LinearEasing), RepeatMode.Restart),
+        label = "sheenSweep",
+    )
+    Canvas(Modifier.fillMaxWidth().height(height).clip(CircleShape).clipToBounds()) {
+        val w = size.width
+        val band = w * SHEEN_BAND
+        val center = w * sweep
+        drawRect(
+            Brush.horizontalGradient(
+                0f to Color.Transparent,
+                0.4f to Color.White.copy(alpha = 0.6f),
+                0.5f to Color.White.copy(alpha = 0.72f),
+                0.6f to Color.White.copy(alpha = 0.6f),
+                1f to Color.Transparent,
+                startX = center - band / 2,
+                endX = center + band / 2,
+            ),
+        )
     }
 }
 

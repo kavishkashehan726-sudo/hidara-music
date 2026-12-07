@@ -699,7 +699,7 @@ private fun Deck(
     position: () -> Long,
     duration: Long,
     playing: Boolean,
-    buffering: Boolean,
+    buffering: Boolean = false,
     sleepLabel: String?,
     mode: PlayerMode,
     onMode: (PlayerMode) -> Unit,
@@ -727,6 +727,7 @@ private fun Deck(
             left = left,
             right = right,
             marker = best?.let { it.toFloat() / duration },
+            buffering = buffering,
             middle = {
                 if (sleepLabel != null) {
                     Text(sleepLabel, style = MaterialTheme.typography.labelMedium, color = Ink.soft, maxLines = 1)

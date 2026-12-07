@@ -48,7 +48,6 @@ enum class QualityFor(val route: String) {
 @Composable
 fun qualityName(quality: StreamQuality): String = stringResource(
     when (quality) {
-        StreamQuality.Max -> R.string.quality_max
         StreamQuality.High -> R.string.quality_high
         StreamQuality.Medium -> R.string.quality_medium
         StreamQuality.Low -> R.string.quality_low
@@ -60,7 +59,6 @@ fun qualityName(quality: StreamQuality): String = stringResource(
 private fun qualityDetail(quality: StreamQuality, perSong: Boolean): String {
     val what = stringResource(
         when (quality) {
-            StreamQuality.Max -> R.string.quality_max_body
             StreamQuality.High -> R.string.quality_high_body
             StreamQuality.Medium -> R.string.quality_medium_body
             StreamQuality.Low -> R.string.quality_low_body
@@ -71,7 +69,7 @@ private fun qualityDetail(quality: StreamQuality, perSong: Boolean): String {
         // A four-minute song, to the nearest megabyte
         stringResource(R.string.quality_per_song, maxOf(1, Math.round(megabytes / 15f)))
     } else {
-        stringResource(if (quality == StreamQuality.Max) R.string.quality_per_hour_up_to else R.string.quality_per_hour, megabytes)
+        stringResource(R.string.quality_per_hour, megabytes)
     }
     return "$what · $cost"
 }

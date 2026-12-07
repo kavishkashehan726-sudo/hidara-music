@@ -124,7 +124,7 @@ fun SweptLine(
         val heightDp = with(density) { (layout.size.height + room * 2).toDp() }
         val rise = with(density) { RISE.toPx() }
         val feather = with(density) { style.fontSize.toPx() * 0.9f }
-        val glowRadius = with(density) { 10.dp.toPx() }
+        val glowRadius = with(density) { 6.dp.toPx() }
         Canvas(Modifier.fillMaxWidth().height(heightDp)) {
             translate(0f, room) {
                 if (!playing) {
@@ -152,7 +152,7 @@ fun SweptLine(
                     val glowing = words.filter { glowOf(it, t) > 0.01f }
                     if (glowing.isNotEmpty()) {
                         glowLayer.renderEffect = BlurEffect(glowRadius, glowRadius, TileMode.Decal)
-                        glowLayer.alpha = 0.55f * glowing.maxOf { glowOf(it, t) }
+                        glowLayer.alpha = 0.62f * glowing.maxOf { glowOf(it, t) }
                         glowLayer.record(size = androidx.compose.ui.unit.IntSize(size.width.toInt(), (size.height).toInt())) {
                             translate(0f, room) {
                                 for (w in glowing) {
@@ -244,8 +244,8 @@ private fun DrawScope.piece(
 }
 
 /** Room above and below the text for a lifted word, a swelled letter and the glow. */
-private val ROOM = 12.dp
-private val RISE = 2.5.dp
-private const val SWELL = 0.045f
+private val ROOM = 10.dp
+private val RISE = 2.dp
+private const val SWELL = 0.04f
 private const val SPACE_SHARE = 0.14f
 private const val HELD_MS = 950L

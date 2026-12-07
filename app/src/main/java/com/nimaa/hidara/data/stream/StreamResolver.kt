@@ -123,7 +123,8 @@ data class ResolvedStream(
      * the same song at another quality is a different file, and the two must never be stitched together.
      */
     val cacheKey: String
-        get() = "yt:$videoId:" + (ITAG.find(url)?.groupValues?.get(1) ?: mimeType.substringAfter('/').ifBlank { "audio" })
+        get() = if (via == "jiosaavn") "saavn:$videoId:${bitrate}"
+            else "yt:$videoId:" + (ITAG.find(url)?.groupValues?.get(1) ?: mimeType.substringAfter('/').ifBlank { "audio" })
 
     private companion object {
         val ITAG = Regex("""[?&]itag=(\d+)""")
@@ -131,30 +132,33 @@ data class ResolvedStream(
 }
 
 /**
- * How much data a stream may use. Max and High both take the best YouTube offers; Max asks with the
- * listener's own account first, which is where a Premium account's 256 kbps comes from.
+ * How much data a stream may use. High tries JioSaavn first (up to 320 kbps AAC without any
+ * premium) and falls back to YouTube. Medium takes YouTube's best free audio. Low saves data.
  */
 enum class StreamQuality(val maxKbps: Int) {
-    Max(Int.MAX_VALUE),
     High(Int.MAX_VALUE),
-    Medium(140),
-    Low(70),
+    Medium(Int.MAX_VALUE),
+    Low(64),
     ;
 
     /** About how much an hour of listening downloads, in megabytes. */
     val megabytesPerHour: Int
         get() = when (this) {
-            Max -> 115
-            High -> 72
-            Medium -> 58
+            High -> 144
+            Medium -> 77
             Low -> 29
         }
+
+    /** Whether this quality should try JioSaavn before YouTube. */
+    val useJioSaavn: Boolean get() = this == High
 
     companion object {
         /** By its saved name; the names older versions saved still read. */
         fun named(name: String?): StreamQuality? = when (name) {
             "Normal" -> Medium
             "DataSaver" -> Low
+            "Max" -> High
+            "Lossless" -> High
             else -> entries.firstOrNull { it.name == name }
         }
     }
@@ -199,6 +203,8 @@ class StreamResolver(
     private val auth: () -> YtmAuth? = { null },
     /** Whether the phone's connection goes through a VPN, for the message. */
     private val onVpn: () -> Boolean = { false },
+    /** Title and artist for a song id, so JioSaavn can be searched. Blocking, called off the main thread. */
+    private val songInfo: (String) -> Pair<String, String>? = { null },
 ) {
     /** A stream that was found, the quality it was found for, and when the player last read from it (0: never). */
     private class Held(val stream: ResolvedStream, val quality: StreamQuality, @Volatile var playedAt: Long = 0)
@@ -312,6 +318,32 @@ class StreamResolver(
 
     suspend fun resolve(videoId: String): ResolvedStream = withContext(Dispatchers.IO) { resolveBlocking(videoId) }
 
+    /** JioSaavn: search by title+artist, return 320 kbps AAC when found. */
+    private fun tryJioSaavn(videoId: String): ResolvedStream? = runCatching {
+        val (title, artist) = songInfo(videoId) ?: return null
+        val stream = JioSaavnService.resolve(title, artist) ?: return null
+        val resolved = ResolvedStream(
+            videoId = videoId,
+            url = stream.url,
+            mimeType = "audio/mp4",
+            bitrate = stream.kbps ?: 320,
+            expiresAt = System.currentTimeMillis() + 24 * 3600_000L,
+            durationMs = 0,
+            via = "jiosaavn",
+        )
+        probeSaavn(resolved)
+        resolved
+    }.onFailure {
+        runCatching { android.util.Log.i("hidara", "jiosaavn: ${it.javaClass.simpleName}: ${it.message?.take(160)}") }
+    }.getOrNull()
+
+    private fun probeSaavn(stream: ResolvedStream) {
+        val request = Request.Builder().url(stream.url).header("Range", "bytes=0-1").build()
+        client.newCall(request).execute().use { r ->
+            if (r.code != 206 && r.code != 200) throw StreamUnavailableException("jiosaavn stream answered ${r.code}")
+        }
+    }
+
     // The ladder
 
     enum class Route { NewPipe, Account, VisionOs, AndroidVr, IosProducer, Android, TvSimply, WebMusic }
@@ -319,14 +351,10 @@ class StreamResolver(
     private fun routes(quality: StreamQuality): List<Route> {
         val signedIn = auth() != null
         val ladder = buildList {
-            // Max asks as the listener first: only their own account is offered Premium's 256 kbps
-            if (signedIn && quality == StreamQuality.Max) add(Route.Account)
-            // These two answer in one request with the best free audio (Opus 160) and need no player code.
-            // The headset's addresses often stop serving a megabyte in, which the probe catches, so it goes second.
             add(Route.VisionOs)
             add(Route.AndroidVr)
             add(Route.NewPipe)
-            if (signedIn && Route.Account !in this) add(Route.Account)
+            if (signedIn) add(Route.Account)
             add(Route.IosProducer)
             add(Route.Android)
             add(Route.TvSimply)
@@ -340,6 +368,10 @@ class StreamResolver(
         unplayable[videoId]?.let { (at, verdict) ->
             if (System.currentTimeMillis() - at < UNPLAYABLE_MS) throw verdict
             unplayable.remove(videoId)
+        }
+        // JioSaavn first for High quality: 320 kbps AAC without any premium
+        if (quality.useJioSaavn) {
+            tryJioSaavn(videoId)?.let { return it }
         }
         val signedIn = auth() != null
         if (System.currentTimeMillis() - allFailedAt < FAIL_FAST_MS) throw BotCheckException(signedIn, onVpn())
@@ -355,7 +387,6 @@ class StreamResolver(
                 val stream = attempt(route, videoId, quality)
                 if (route != Route.NewPipe) probe(stream)
                 // Timed from the first win, so after 30 minutes the usual order gets its turn again.
-                // A Max listener's account stays first by itself, so it is never the remembered one.
                 val won = route.takeIf { it != Route.Account }
                 if (won != null && won != winner) {
                     winner = won

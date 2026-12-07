@@ -49,7 +49,7 @@ enum class Transition { Fade, Crossfade, AutoMix }
 /** Everything the person can change, with the defaults a first run gets. */
 data class Prefs(
     val qualityWifi: StreamQuality = StreamQuality.High,
-    val qualityMobile: StreamQuality = StreamQuality.Medium,
+    val qualityMobile: StreamQuality = StreamQuality.Low,
     val downloadQuality: StreamQuality = StreamQuality.High,
     val levelVolume: Boolean = true,
     val fadeSeconds: Int = 0,
