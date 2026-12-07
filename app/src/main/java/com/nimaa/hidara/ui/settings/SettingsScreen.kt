@@ -371,6 +371,10 @@ fun SettingsScreen() {
                 )
                 GroupRow(stringResource(R.string.set_clear_cache), titleColor = hidara.accent, onClick = { graph.clearAudioCache(); cache = graph.audioCacheBytes() })
                 GroupRow(
+                    stringResource(R.string.set_smart_downloads), icon = R.drawable.ph_heart_fill, iconColor = Tints.pink,
+                    subtitle = stringResource(R.string.set_smart_downloads_body),
+                ) { IosSwitch(prefs.autoDownloadLiked, { v -> set { copy(autoDownloadLiked = v) } }) }
+                GroupRow(
                     stringResource(R.string.set_downloads), icon = R.drawable.ph_download_simple_fill, iconColor = Tints.blue,
                     subtitle = pluralStringResource(R.plurals.set_downloads_body, songs.size, Formatter.formatShortFileSize(context, bytes), songs.size),
                     divider = songs.isNotEmpty(),

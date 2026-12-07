@@ -40,10 +40,16 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 class HidaraApp : Application(), SingletonImageLoader.Factory {
     lateinit var graph: AppGraph
         private set
@@ -56,6 +62,16 @@ class HidaraApp : Application(), SingletonImageLoader.Factory {
         graph.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             kotlinx.coroutines.delay(1_500)
             graph.streams.warmUp(graph.unmetered())
+        }
+        // Liked songs saved on Wi-Fi by themselves, when asked for
+        graph.scope.launch {
+            combine(
+                graph.settings.prefs.map { it.autoDownloadLiked }.distinctUntilChanged(),
+                graph.library.liked,
+                graph.downloads.all,
+            ) { on, liked, entries -> Triple(on, liked, entries) }
+                .debounce(3_000)
+                .collectLatest { (on, liked, entries) -> runCatching { graph.downloads.syncLiked(on, liked, entries) } }
         }
         // Back in front: catch up with the account (at most every few minutes)
         graph.scope.launch { visible.collect { if (it) { graph.sync.resumed(); graph.handoff.check(graph.player.isPlaying.value) } } }

@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.NetworkType
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
@@ -41,18 +43,75 @@ class Downloads(private val context: Context, private val library: Library) {
     /** The finished file for a song, if there is one. Blocking: for the player's loader thread. */
     fun fileFor(songId: String): File? = dao.donePathBlocking(songId)?.let(::File)?.takeIf { it.exists() }
 
-    suspend fun add(songs: List<Song>) {
+    /**
+     * Save [songs]. [smart] ones are the liked songs saved by themselves: they wait for Wi-Fi,
+     * enough battery and free space, and go again if the song is unliked. Asking for one by
+     * hand makes it an ordinary download (and starts it now if it was still waiting).
+     */
+    suspend fun add(songs: List<Song>, smart: Boolean = false) {
         for (song in songs.filterNot { it.isLocalFile }) {
             library.remember(song)
             val existing = dao.get(song.id)
+            if (!smart) forgetSmart(song.id)
             if (existing?.state == DownloadState.Done || existing?.state == DownloadState.Running) continue
+            // Picked by hand while a smart one still waits for Wi-Fi: start it now instead
+            val policy = if (!smart && existing?.state == DownloadState.Queued) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
             dao.put(DownloadEntity(song.id, DownloadState.Queued, null, 0, 0, System.currentTimeMillis()))
-            val work = OneTimeWorkRequestBuilder<DownloadWorker>().setInputData(workDataOf(SONG to song.id)).build()
-            WorkManager.getInstance(context).enqueueUniqueWork("download-${song.id}", ExistingWorkPolicy.KEEP, work)
+            val work = OneTimeWorkRequestBuilder<DownloadWorker>()
+                .setInputData(workDataOf(SONG to song.id))
+                .apply {
+                    if (smart) {
+                        setConstraints(
+                            Constraints.Builder()
+                                .setRequiredNetworkType(NetworkType.UNMETERED)
+                                .setRequiresBatteryNotLow(true)
+                                .setRequiresStorageNotLow(true)
+                                .build(),
+                        )
+                    }
+                }
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork("download-${song.id}", policy, work)
         }
     }
 
+    private val smartPrefs = context.getSharedPreferences("smart_downloads", Context.MODE_PRIVATE)
+
+    /** The songs saved because they're liked, not because someone asked. */
+    private fun smartIds(): Set<String> = smartPrefs.getStringSet("ids", emptySet()).orEmpty().toSet()
+    private fun saveSmart(ids: Set<String>) = smartPrefs.edit().putStringSet("ids", ids).apply()
+    private fun forgetSmart(id: String) { if (id in smartIds()) saveSmart(smartIds() - id) }
+
+    /**
+     * Keep the liked songs downloaded: queue a few at a time (so a big library trickles in
+     * rather than swamping YouTube), and let go of those that were unliked. Turning it off
+     * stops what hasn't started; finished ones stay until removed.
+     */
+    suspend fun syncLiked(on: Boolean, liked: List<Song>, entries: List<DownloadEntity>) {
+        val smart = smartIds()
+        val likedIds = liked.mapTo(HashSet()) { it.id }
+        val state = entries.associate { it.songId to it.state }
+        val drop = smart.filter { id ->
+            if (on) id !in likedIds else state[id] == DownloadState.Queued
+        }
+        drop.forEach { remove(it) }
+        var kept = smart - drop.toSet()
+        if (on) {
+            val waiting = kept.count { state[it] == DownloadState.Queued || state[it] == DownloadState.Running }
+            val fresh = liked.asSequence()
+                .filter { !it.isLocalFile && it.id !in state }
+                .take((SMART_AT_ONCE - waiting).coerceAtLeast(0))
+                .toList()
+            if (fresh.isNotEmpty()) {
+                kept = kept + fresh.map { it.id }
+                add(fresh, smart = true)
+            }
+        }
+        saveSmart(kept)
+    }
+
     suspend fun remove(songId: String) {
+        forgetSmart(songId)
         WorkManager.getInstance(context).cancelUniqueWork("download-$songId")
         dao.get(songId)?.path?.let { File(it).delete() }
         File(folder(context), "$songId.webm.part").delete()
@@ -71,6 +130,8 @@ class Downloads(private val context: Context, private val library: Library) {
 
     companion object {
         const val SONG = "song"
+        /** Smart downloads queued at once; more follow as these finish. */
+        private const val SMART_AT_ONCE = 8
         const val CHANNEL = "downloads"
 
         /**

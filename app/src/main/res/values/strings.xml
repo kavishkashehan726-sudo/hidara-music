@@ -568,4 +568,6 @@
     <string name="lyrics_share_body">Pick lines and share them as a picture. Or hold a line.</string>
     <string name="lyrics_share_pick">Pick up to four lines</string>
     <string name="lyrics_share_extras">Include translation</string>
+    <string name="set_smart_downloads">Download liked songs</string>
+    <string name="set_smart_downloads_body">They save by themselves on Wi-Fi while the battery is fine. Unliking a song removes its download.</string>
 </resources>

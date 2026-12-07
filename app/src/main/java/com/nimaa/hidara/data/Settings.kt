@@ -78,6 +78,8 @@ data class Prefs(
     val widen: Int = 0,
     val onboarded: Boolean = false,
     val cacheMb: Int = 512,
+    /** Liked songs download by themselves on Wi-Fi. */
+    val autoDownloadLiked: Boolean = false,
     /** Website APK: download new versions on Wi-Fi and install them while nothing plays. */
     val autoUpdate: Boolean = true,
     /** How the cover sits in Now Playing: PlayerStyle's name. */
@@ -130,6 +132,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         val widen = intPreferencesKey("widen")
         val onboarded = booleanPreferencesKey("onboarded")
         val cacheMb = intPreferencesKey("cache_mb")
+        val autoDownloadLiked = booleanPreferencesKey("auto_download_liked")
         val autoUpdate = booleanPreferencesKey("auto_update")
         val playerStyle = stringPreferencesKey("player_style")
         val skipSilence = booleanPreferencesKey("skip_silence")
@@ -169,6 +172,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             widen = p[K.widen] ?: d.widen,
             onboarded = p[K.onboarded] ?: d.onboarded,
             cacheMb = p[K.cacheMb] ?: d.cacheMb,
+            autoDownloadLiked = p[K.autoDownloadLiked] ?: d.autoDownloadLiked,
             autoUpdate = p[K.autoUpdate] ?: d.autoUpdate,
             playerStyle = p[K.playerStyle] ?: d.playerStyle,
             skipSilence = p[K.skipSilence] ?: d.skipSilence,
@@ -219,6 +223,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 p[K.widen] = next.widen
                 p[K.onboarded] = next.onboarded
                 p[K.cacheMb] = next.cacheMb
+                p[K.autoDownloadLiked] = next.autoDownloadLiked
                 p[K.autoUpdate] = next.autoUpdate
                 p[K.playerStyle] = next.playerStyle
                 p[K.skipSilence] = next.skipSilence
