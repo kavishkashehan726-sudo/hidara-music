@@ -212,7 +212,9 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         adopt(buildLane(prefs.hiResOutput))
-        if (audioSession != C.AUDIO_SESSION_ID_UNSET) effects = AudioEffects(audioSession).also { it.apply(prefs) }
+        if (audioSession != C.AUDIO_SESSION_ID_UNSET) effects = AudioEffects(this, audioSession).also { it.apply(prefs) }
+        // Headphones in or out, Bluetooth on or off: the system effects start again on the new route
+        getSystemService(android.media.AudioManager::class.java)?.registerAudioDeviceCallback(routes, null)
         current = java.lang.ref.WeakReference(this)
 
         val open = PendingIntent.getActivity(
@@ -257,6 +259,7 @@ class PlaybackService : MediaSessionService() {
         player.release()
         tail?.player?.release()
         spare?.player?.release()
+        getSystemService(android.media.AudioManager::class.java)?.unregisterAudioDeviceCallback(routes)
         effects?.release()
         scope.cancel()
         super.onDestroy()
@@ -374,8 +377,9 @@ class PlaybackService : MediaSessionService() {
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
             if (audioSessionId == audioSession && effects != null) return
             effects?.release()
-            effects = AudioEffects(audioSessionId).also {
+            effects = AudioEffects(this@PlaybackService, audioSessionId).also {
                 it.apply(prefs)
+                it.boost(boostMillibels)
                 applyVolume()
             }
         }
@@ -714,6 +718,19 @@ class PlaybackService : MediaSessionService() {
         effects?.apply(p)
     }
 
+    /** The levelling boost now asked of the system effect, kept to hand it to a new one. */
+    private var boostMillibels = 0
+
+    private val routes = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>) {
+            effects?.rerouted()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>) {
+            effects?.rerouted()
+        }
+    }
+
     private fun applyVolume() {
         player.volume = (levelGain * fadeGain * sleepGain).coerceIn(0f, 1f)
     }
@@ -725,6 +742,7 @@ class PlaybackService : MediaSessionService() {
     private suspend fun applyLevelling(song: Song) {
         if (!prefs.levelVolume || song.isLocalFile) {
             levelGain = 1f
+            boostMillibels = 0
             effects?.boost(0)
             PlayerHub.levelling.value = null
             applyVolume()
@@ -736,7 +754,8 @@ class PlaybackService : MediaSessionService() {
         if (listening?.id != song.id) return
         val change = -(db ?: 0f)
         levelGain = if (change < 0) 10f.pow(change / 20f) else 1f
-        effects?.boost(if (change > 0) (minOf(change, 6f) * 100).toInt() else 0)
+        boostMillibels = if (change > 0) (minOf(change, 6f) * 100).toInt() else 0
+        effects?.boost(boostMillibels)
         PlayerHub.levelling.value = db
         applyVolume()
     }
