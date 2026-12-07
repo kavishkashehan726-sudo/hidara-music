@@ -251,6 +251,12 @@
     <string name="set_fade">Fade between songs</string>
     <string name="set_fade_body">Each song comes up from silence and goes back down at its end.</string>
     <string name="set_fade_off">Off</string>
+    <string name="set_transition">Transition</string>
+    <string name="transition_fade">Fade</string>
+    <string name="transition_crossfade">Crossfade</string>
+    <string name="transition_automix">AutoMix</string>
+    <string name="set_crossfade_body">The next song comes in over the end of this one.</string>
+    <string name="set_automix_body">Mixes on the beat, starts as the outro fades, and keeps albums seamless.</string>
     <string name="set_fade_seconds">%1$d s</string>
     <string name="set_autoplay">Autoplay</string>
     <string name="set_autoplay_body">When the queue runs out, keep playing songs like the last one.</string>

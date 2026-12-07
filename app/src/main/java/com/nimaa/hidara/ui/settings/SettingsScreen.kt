@@ -123,6 +123,12 @@ fun SettingsScreen() {
     val mobileTitle = stringResource(R.string.set_quality_mobile)
     val downloadTitle = stringResource(R.string.set_quality_download)
     val lyricsTitle = stringResource(R.string.set_lyrics_source)
+    val transitionTitle = stringResource(R.string.set_transition)
+    val transitions = listOf(
+        com.nimaa.hidara.data.Transition.Fade to stringResource(R.string.transition_fade),
+        com.nimaa.hidara.data.Transition.Crossfade to stringResource(R.string.transition_crossfade),
+        com.nimaa.hidara.data.Transition.AutoMix to stringResource(R.string.transition_automix),
+    )
     val lyricsAuto = stringResource(R.string.lyrics_auto_all)
     val styleTitle = stringResource(R.string.set_player_style)
     val styles = listOf(
@@ -230,7 +236,13 @@ fun SettingsScreen() {
                 }
                 GroupRow(
                     stringResource(R.string.set_fade), icon = R.drawable.ph_infinity_fill, iconColor = Tints.pink,
-                    subtitle = stringResource(R.string.set_fade_body),
+                    subtitle = stringResource(
+                        when (prefs.transition) {
+                            com.nimaa.hidara.data.Transition.Fade -> R.string.set_fade_body
+                            com.nimaa.hidara.data.Transition.Crossfade -> R.string.set_crossfade_body
+                            com.nimaa.hidara.data.Transition.AutoMix -> R.string.set_automix_body
+                        },
+                    ),
                     value = if (prefs.fadeSeconds == 0) stringResource(R.string.set_fade_off) else stringResource(R.string.set_fade_seconds, prefs.fadeSeconds),
                     divider = false,
                 )
@@ -241,6 +253,14 @@ fun SettingsScreen() {
                     steps = 11,
                                         modifier = Modifier.padding(start = 59.dp, end = 16.dp),
                 )
+                if (prefs.fadeSeconds > 0) {
+                    androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 59.dp), thickness = 0.5.dp, color = hidara.line)
+                    GroupRow(
+                        transitionTitle, icon = R.drawable.ph_waveform_fill, iconColor = Tints.indigo,
+                        value = transitions.first { it.first == prefs.transition }.second, chevron = true, divider = false,
+                        onClick = { choosing = transitionTitle to transitions.map { (t, label) -> Choice(label, prefs.transition == t) { set { copy(transition = t) } } } },
+                    )
+                }
                 androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 59.dp), thickness = 0.5.dp, color = hidara.line)
                 GroupRow(stringResource(R.string.set_autoplay), icon = R.drawable.ph_radio_fill, iconColor = Tints.red, subtitle = stringResource(R.string.set_autoplay_body)) {
                     IosSwitch(prefs.autoplay, { v -> set { copy(autoplay = v) } })

@@ -42,6 +42,8 @@ import com.nimaa.hidara.data.stream.StreamUnavailableException
 import com.nimaa.hidara.graph
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.pow
+import androidx.media3.exoplayer.source.ShuffleOrder
+import com.nimaa.hidara.data.Transition
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -65,6 +67,8 @@ class PlaybackService : MediaSessionService() {
     companion object {
         private const val SLEEP_FADE_MS = 60_000L
         private const val HANDOFF_EVERY_MS = 30_000L
+        private val MUSIC: AudioAttributes =
+            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
         private val LIKE = SessionCommand("com.nimaa.hidara.LIKE", Bundle.EMPTY)
         private val SHUFFLE = SessionCommand("com.nimaa.hidara.SHUFFLE", Bundle.EMPTY)
 
@@ -80,13 +84,36 @@ class PlaybackService : MediaSessionService() {
 
     private val graph by lazy { application.graph }
     private val scope = MainScope()
-    private lateinit var player: ExoPlayer
+    /**
+     * One player with its own effects chain and beat tap. Usually there's one; during a
+     * crossfade the song on its way out keeps playing on the old one (the tail) while the
+     * session moves to a new one, and once the tail is done it waits as the spare.
+     */
+    private class Lane(val player: ExoPlayer, val fx: FxProcessor, val tap: BeatTap, val hiRes: Boolean)
+
+    private lateinit var lane: Lane
+    private val player: ExoPlayer get() = lane.player
+    private var tail: Lane? = null
+    private var spare: Lane? = null
     private lateinit var session: MediaSession
     private val preloader by lazy { Preloader(this, scope, { player }, graph.streams, graph.dataSources) }
-    private val tap = BeatTap()
-    private val fx = FxProcessor()
-    private val hiResInput = HiResInput()
+    private var fxSettings = FxSettings.FLAT
     private var effects: AudioEffects? = null
+
+    /** Every lane plays under one audio session, so the system effects follow the music across a crossfade. */
+    private val audioSession by lazy {
+        getSystemService(android.media.AudioManager::class.java)?.generateAudioSessionId() ?: C.AUDIO_SESSION_ID_UNSET
+    }
+
+    /** The crossfade under way: its length, when it began, and what was left of the old song then. */
+    private var mixMs = 0L
+    private var mixStartedAt = 0L
+    private var tailLeftAtStart = 0L
+    private var tailLevel = 1f
+    /** The song playing now came in by a crossfade, so it rises on the equal-power curve. */
+    private var mixedIn = false
+    /** The song a crossfade is moving to, to tell its own transition from someone choosing a song. */
+    private var mixingTo: String? = null
 
     /** The song being listened to and how much of it has been heard. */
     private var listening: Song? = null
@@ -111,11 +138,13 @@ class PlaybackService : MediaSessionService() {
      * 24-bit files reach the speaker (or a USB DAC) intact; Media3 then skips its own speed,
      * pitch and silence stages, which only run on 16-bit audio.
      */
-    private fun buildPlayer(hiRes: Boolean): ExoPlayer {
+    private fun buildLane(hiRes: Boolean): Lane {
+        val fx = FxProcessor().also { it.settings = fxSettings }
+        val tap = BeatTap()
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(hiResInput, fx, TeeAudioProcessor(tap)))
+                    .setAudioProcessors(arrayOf(HiResInput(), fx, TeeAudioProcessor(tap)))
                     .setEnableFloatOutput(hiRes)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
@@ -124,28 +153,39 @@ class PlaybackService : MediaSessionService() {
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(30_000, 90_000, 1_500, 4_000)
             .build()
-        return ExoPlayer.Builder(this, renderers)
+        val player = ExoPlayer.Builder(this, renderers)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(graph.dataSources))
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                true,
-            )
+            .setAudioAttributes(MUSIC, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .also { p ->
-                p.addListener(listener)
-                p.addAnalyticsListener(formats)
+                if (audioSession != C.AUDIO_SESSION_ID_UNSET) p.setAudioSessionId(audioSession)
                 // Audio only: a fallback stream can be a music video file, and its picture is never shown
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
                     .build()
             }
+        return Lane(player, fx, tap, hiRes)
+    }
+
+    /** Make [next] the lane the session, the listeners and every control work on. */
+    private fun adopt(next: Lane) {
+        if (::lane.isInitialized) {
+            lane.player.removeListener(listener)
+            lane.player.removeAnalyticsListener(formats)
+        }
+        lane = next
+        next.player.addListener(listener)
+        next.player.addAnalyticsListener(formats)
     }
 
     /** Hi-res output switched in Settings: a new player picks up the queue where the old one was. */
     private fun rebuildPlayer(hiRes: Boolean) {
+        endTail()
+        spare?.player?.release()
+        spare = null
         val old = player
         val items = (0 until old.mediaItemCount).map(old::getMediaItemAt)
         val index = old.currentMediaItemIndex
@@ -153,9 +193,8 @@ class PlaybackService : MediaSessionService() {
         val playWhenReady = old.playWhenReady
         val repeat = old.repeatMode
         val shuffle = old.shuffleModeEnabled
-        old.removeListener(listener)
+        adopt(buildLane(hiRes))
         old.release()
-        player = buildPlayer(hiRes)
         session.player = player
         player.repeatMode = repeat
         player.shuffleModeEnabled = shuffle
@@ -172,7 +211,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        player = buildPlayer(prefs.hiResOutput)
+        adopt(buildLane(prefs.hiResOutput))
+        if (audioSession != C.AUDIO_SESSION_ID_UNSET) effects = AudioEffects(audioSession).also { it.apply(prefs) }
         current = java.lang.ref.WeakReference(this)
 
         val open = PendingIntent.getActivity(
@@ -215,6 +255,8 @@ class PlaybackService : MediaSessionService() {
         PlayerWidget.update(this, player.currentMediaItem?.let(MediaItems::toSong), false)
         session.release()
         player.release()
+        tail?.player?.release()
+        spare?.player?.release()
         effects?.release()
         scope.cancel()
         super.onDestroy()
@@ -274,6 +316,13 @@ class PlaybackService : MediaSessionService() {
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val mixed = mixingTo != null && mediaItem?.mediaId == mixingTo
+            mixingTo = null
+            if (!mixed) {
+                // Someone picked a song (or the queue moved on by itself): the crossfade, if any, is over
+                mixedIn = false
+                endTail()
+            }
             finishListen()
             listening = mediaItem?.let(MediaItems::toSong)
             heardMs = 0
@@ -299,6 +348,11 @@ class PlaybackService : MediaSessionService() {
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             startPosition = newPosition.positionMs
+            // A seek in the song that's coming in: the mix is cut short there
+            if (reason == Player.DISCONTINUITY_REASON_SEEK && oldPosition.mediaItemIndex == newPosition.mediaItemIndex) {
+                mixedIn = false
+                endTail()
+            }
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -318,6 +372,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            if (audioSessionId == audioSession && effects != null) return
             effects?.release()
             effects = AudioEffects(audioSessionId).also {
                 it.apply(prefs)
@@ -518,7 +573,9 @@ class PlaybackService : MediaSessionService() {
      */
     private suspend fun fadeLoop() {
         while (scope.isActive) {
-            delay(if (prefs.fadeSeconds > 0) 50 else 400)
+            delay(if (prefs.fadeSeconds > 0 || tail != null) 50 else 400)
+            if (tail != null) fadeTail()
+            if (tail == null && prefs.fadeSeconds > 0 && prefs.transition != Transition.Fade) maybeMix()
             if (player.isPlaying || fadeGain != 1f) fade()
         }
     }
@@ -526,7 +583,11 @@ class PlaybackService : MediaSessionService() {
     private fun fade() {
         val fadeMs = prefs.fadeSeconds * 1000L
         val duration = player.duration
-        fadeGain = if (fadeMs <= 0 || duration == C.TIME_UNSET || duration <= 0) {
+        fadeGain = if (mixedIn) {
+            // Coming in under the last song: the equal-power rise, over the mix's own length
+            Mix.fadeIn(if (mixMs > 0) player.currentPosition.toFloat() / mixMs else 1f)
+        } else if (fadeMs <= 0 || duration == C.TIME_UNSET || duration <= 0 || prefs.transition != Transition.Fade) {
+            // Crossfade and AutoMix don't dip: the next song takes over instead
             1f
         } else {
             // Never more than a third of the song each way, so a short one still has a middle
@@ -541,13 +602,113 @@ class PlaybackService : MediaSessionService() {
         if (player.volume != (levelGain * fadeGain * sleepGain).coerceIn(0f, 1f)) applyVolume()
     }
 
+    /** Near the end of a song, with Crossfade or AutoMix on: is it time to bring the next one in? */
+    private fun maybeMix() {
+        val p = player
+        if (!p.isPlaying || PlayerHub.sleepAtSongEnd.value || p.repeatMode == Player.REPEAT_MODE_ONE) return
+        val nextIndex = p.nextMediaItemIndex
+        if (nextIndex == C.INDEX_UNSET) return
+        val duration = p.duration
+        val window = prefs.fadeSeconds * 1000L
+        // A short song keeps its middle
+        if (duration == C.TIME_UNSET || duration < window * 3) return
+        val remaining = duration - p.currentPosition
+        if (remaining > window + Mix.LOOK_AHEAD_MS) return
+        val autoMix = prefs.transition == Transition.AutoMix
+        if (autoMix) {
+            val now = p.currentMediaItem?.let(MediaItems::toSong) ?: return
+            if (Mix.sameAlbum(now, MediaItems.toSong(p.getMediaItemAt(nextIndex)))) return
+        }
+        val clock = SystemClock.elapsedRealtime()
+        val tap = lane.tap
+        val quietMs = tap.quietSince.takeIf { it > 0 }?.let { clock - (it + latencyMs) }?.coerceAtLeast(0) ?: 0
+        val sinceBeat = tap.lastHitAt.takeIf { it > 0 }?.let { clock - (it + latencyMs) }?.takeIf { it < 2_000 }
+        if (Mix.shouldStart(autoMix, remaining, window, quietMs, sinceBeat)) startMix(nextIndex, minOf(window, remaining), remaining)
+    }
+
+    /**
+     * The crossfade: a fresh player takes the queue from the next song on and becomes the one
+     * the session and the controls follow, while the old player plays out this song's end,
+     * fading, as the tail.
+     */
+    private fun startMix(nextIndex: Int, length: Long, remaining: Long) {
+        val old = lane
+        val from = old.player
+        val items = (0 until from.mediaItemCount).map(from::getMediaItemAt)
+        val order = if (from.shuffleModeEnabled) Mix.shuffledOrder(from.currentTimeline) else null
+        val repeat = from.repeatMode
+        val pauseAtEnd = from.pauseAtEndOfMediaItems
+        val shuffle = from.shuffleModeEnabled
+        val fresh = spare?.takeIf { it.hiRes == old.hiRes } ?: buildLane(old.hiRes)
+        spare = null
+        // Two players both holding audio focus would pause each other: the tail lets go
+        from.setAudioAttributes(MUSIC, false)
+        // The tail only plays out this song: nothing before or after it, so it can't run on into the next
+        val at = from.currentMediaItemIndex
+        from.repeatMode = Player.REPEAT_MODE_OFF
+        from.pauseAtEndOfMediaItems = true
+        if (at + 1 < from.mediaItemCount) from.removeMediaItems(at + 1, from.mediaItemCount)
+        if (at > 0) from.removeMediaItems(0, at)
+        tail = old
+        tailLevel = from.volume
+        tailLeftAtStart = remaining
+        mixMs = length.coerceAtLeast(1)
+        mixStartedAt = SystemClock.elapsedRealtime()
+        mixedIn = true
+        fadeGain = 0f
+        adopt(fresh)
+        val to = fresh.player
+        to.setAudioAttributes(MUSIC, true)
+        to.repeatMode = repeat
+        to.pauseAtEndOfMediaItems = pauseAtEnd
+        to.playbackParameters = from.playbackParameters
+        to.skipSilenceEnabled = from.skipSilenceEnabled
+        to.volume = 0f
+        mixingTo = items[nextIndex].mediaId
+        to.setMediaItems(items, nextIndex, 0)
+        if (order != null) to.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, System.nanoTime()))
+        to.shuffleModeEnabled = shuffle
+        to.prepare()
+        to.play()
+        session.player = to
+        refreshButtons()
+    }
+
+    /** The old song's way out, in step with the new one's way in. */
+    private fun fadeTail() {
+        val t = tail ?: return
+        val progress = Mix.progress(
+            nextPositionMs = if (player.isPlaying) player.currentPosition else 0,
+            mixMs = mixMs,
+            elapsedMs = SystemClock.elapsedRealtime() - mixStartedAt,
+            leftAtStartMs = tailLeftAtStart,
+        )
+        // Paused mid-mix, or done: the tail stops rather than play on by itself
+        if (progress >= 1f || !player.playWhenReady || t.player.playbackState == Player.STATE_ENDED) {
+            endTail()
+        } else {
+            t.player.volume = tailLevel * Mix.fadeOut(progress)
+        }
+    }
+
+    private fun endTail() {
+        val t = tail ?: return
+        tail = null
+        t.player.stop()
+        t.player.clearMediaItems()
+        t.player.volume = 1f
+        t.player.pauseAtEndOfMediaItems = false
+        if (spare == null) spare = t else t.player.release()
+    }
+
     /** 0..1 along the fade to the amount of volume that sounds that far along. */
     private fun perceived(x: Float): Float = if (x >= 1f) 1f else x * x
 
     /** The sound effects: hidara's own chain, Sonic's speed and pitch, Android's widening. */
     private fun applyEffects(p: Prefs) {
         val settings = if (p.fxOn) FxSettings.decode(p.fx) else FxSettings.FLAT
-        fx.settings = settings
+        fxSettings = settings
+        listOfNotNull(lane, tail, spare).forEach { it.fx.settings = settings }
         player.playbackParameters = PlaybackParameters(settings.playbackSpeed, settings.playbackPitch)
         if (player.skipSilenceEnabled != p.skipSilence) player.skipSilenceEnabled = p.skipSilence
         effects?.apply(p)
@@ -622,6 +783,7 @@ class PlaybackService : MediaSessionService() {
         while (scope.isActive) {
             delay(16)
             val p = prefs
+            val tap = lane.tap
             if (!player.isPlaying || (!p.haptics && !p.bassPulse)) {
                 tap.hits.clear()
                 continue
@@ -640,7 +802,7 @@ class PlaybackService : MediaSessionService() {
 
     /** Output latency = when the first buffer was decoded vs. when its sound started playing. */
     private fun calibrate() {
-        val decodedAt = tap.firstBufferAt
+        val decodedAt = lane.tap.firstBufferAt
         if (decodedAt == 0L) return
         val played = player.currentPosition - startPosition
         if (played !in 200..3_000) return

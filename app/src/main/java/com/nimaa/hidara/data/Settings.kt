@@ -39,6 +39,13 @@ enum class LyricsSource(val key: String, val label: String, val wordTimed: Boole
     }
 }
 
+/**
+ * How one song hands over to the next: [Fade] dips each song to silence at its ends,
+ * [Crossfade] plays the next over the end of this one, and [AutoMix] picks the moment
+ * from the music itself: when the outro fades, on a beat, and never inside an album.
+ */
+enum class Transition { Fade, Crossfade, AutoMix }
+
 /** Everything the person can change, with the defaults a first run gets. */
 data class Prefs(
     val qualityWifi: StreamQuality = StreamQuality.High,
@@ -46,6 +53,7 @@ data class Prefs(
     val downloadQuality: StreamQuality = StreamQuality.High,
     val levelVolume: Boolean = true,
     val fadeSeconds: Int = 0,
+    val transition: Transition = Transition.Fade,
     val autoplay: Boolean = true,
     val haptics: Boolean = false,
     val bassPulse: Boolean = true,
@@ -98,6 +106,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         val downloadQuality = stringPreferencesKey("download_quality")
         val levelVolume = booleanPreferencesKey("level_volume")
         val fadeSeconds = intPreferencesKey("fade_seconds")
+        val transition = stringPreferencesKey("transition")
         val autoplay = booleanPreferencesKey("autoplay")
         val haptics = booleanPreferencesKey("haptics")
         val bassPulse = booleanPreferencesKey("bass_pulse")
@@ -133,6 +142,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             downloadQuality = p.enum(K.downloadQuality, d.downloadQuality),
             levelVolume = p[K.levelVolume] ?: d.levelVolume,
             fadeSeconds = p[K.fadeSeconds] ?: d.fadeSeconds,
+            transition = p.enum(K.transition, d.transition),
             autoplay = p[K.autoplay] ?: d.autoplay,
             haptics = p[K.haptics] ?: d.haptics,
             bassPulse = p[K.bassPulse] ?: d.bassPulse,
@@ -179,6 +189,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 p[K.downloadQuality] = next.downloadQuality.name
                 p[K.levelVolume] = next.levelVolume
                 p[K.fadeSeconds] = next.fadeSeconds
+                p[K.transition] = next.transition.name
                 p[K.autoplay] = next.autoplay
                 p[K.haptics] = next.haptics
                 p[K.bassPulse] = next.bassPulse
