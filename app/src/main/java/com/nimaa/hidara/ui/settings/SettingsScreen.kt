@@ -129,15 +129,6 @@ fun SettingsScreen() {
         )
     }
 
-    val qualities = listOf(
-        StreamQuality.High to stringResource(R.string.quality_high),
-        StreamQuality.Normal to stringResource(R.string.quality_normal),
-        StreamQuality.DataSaver to stringResource(R.string.quality_saver),
-    )
-    fun qualityName(q: StreamQuality) = qualities.first { it.first == q }.second
-    fun qualityChoice(title: String, value: StreamQuality, onPick: (StreamQuality) -> Unit) {
-        choosing = title to qualities.map { (q, label) -> Choice(label, q == value) { onPick(q) } }
-    }
     val wifiTitle = stringResource(R.string.set_quality_wifi)
     val mobileTitle = stringResource(R.string.set_quality_mobile)
     val downloadTitle = stringResource(R.string.set_quality_download)
@@ -241,7 +232,7 @@ fun SettingsScreen() {
                     }
                     GroupRow(
                         stringResource(R.string.set_sign_out), titleColor = hidara.danger, divider = false,
-                        onClick = { graph.ytm.signOut(); android.webkit.CookieManager.getInstance().removeAllCookies(null) },
+                        onClick = { graph.ytm.signOut() },
                     )
                 }
             }
@@ -292,11 +283,11 @@ fun SettingsScreen() {
         item(key = "playback") {
             GroupedSection(header = stringResource(R.string.set_playback)) {
                 GroupRow(wifiTitle, icon = R.drawable.ph_waveform_fill, iconColor = Tints.blue, value = qualityName(prefs.qualityWifi), chevron = true,
-                    onClick = { qualityChoice(wifiTitle, prefs.qualityWifi) { q -> set { copy(qualityWifi = q) } } })
+                    onClick = { nav.quality(QualityFor.Wifi) })
                 GroupRow(mobileTitle, icon = R.drawable.ph_waveform, iconColor = Tints.green, value = qualityName(prefs.qualityMobile), chevron = true,
-                    onClick = { qualityChoice(mobileTitle, prefs.qualityMobile) { q -> set { copy(qualityMobile = q) } } })
+                    onClick = { nav.quality(QualityFor.Mobile) })
                 GroupRow(downloadTitle, icon = R.drawable.ph_download_simple_fill, iconColor = Tints.indigo, value = qualityName(prefs.downloadQuality), chevron = true,
-                    onClick = { qualityChoice(downloadTitle, prefs.downloadQuality) { q -> set { copy(downloadQuality = q) } } })
+                    onClick = { nav.quality(QualityFor.Download) })
                 GroupRow(stringResource(R.string.set_level), icon = R.drawable.ph_sliders_horizontal_fill, iconColor = Tints.orange, subtitle = stringResource(R.string.set_level_body)) {
                     IosSwitch(prefs.levelVolume, { v -> set { copy(levelVolume = v) } })
                 }

@@ -22,6 +22,7 @@ class Nav(private val controller: NavHostController, private val onOpenPlayer: (
     fun localPlaylist(id: Long) = controller.navigate("local/$id")
     fun settings() = controller.navigate("settings")
     fun effects() = controller.navigate("effects")
+    fun quality(which: com.nimaa.hidara.ui.settings.QualityFor) = controller.navigate("quality/${which.route}")
     fun signIn() = controller.navigate("signin")
     fun spotify() = controller.navigate("spotify")
     fun spotifySignIn() = controller.navigate("spotify-signin")

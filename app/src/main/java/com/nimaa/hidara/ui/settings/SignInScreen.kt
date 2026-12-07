@@ -7,6 +7,7 @@ import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,15 +58,16 @@ private const val SIGN_IN_URL =
         "&continue=https%3A%2F%2Fmusic.youtube.com%2F"
 
 /**
- * Google's own sign-in page in a web view. Once it lands on YouTube Music
- * with a session, the cookies are taken (encrypted on this phone) and the
- * page closes; hidara never sees the password.
+ * Google's own sign-in page in a web view. When it lands on YouTube Music the page stays open:
+ * an account with more than one channel is still choosing which one to be, in the page's own
+ * account menu, and only the listener knows when that's done. "Use this account" then takes the
+ * session as the page has it (the cookies, and which account and channel the page says it is),
+ * hidara checks that YouTube answers to it, and keeps it encrypted on this phone. hidara never
+ * sees the password.
  *
- * Google turns sign-in away from pages that look like an app's built-in browser
- * ("This browser or app may not be secure"), so the web view presents itself as
- * the plain Chrome it's built on: no "wv" in the user agent, Chrome's client
- * hints, and no X-Requested-With header naming the app. If Google still says no,
- * the page says so and offers to bring playlists in by link instead.
+ * The web view is used as it is. If Google turns the sign-in away ("This browser or app may not
+ * be secure"), "Try again" presents it as the plain Chrome it's built on, which some phones need,
+ * and the page offers to bring playlists in by link instead.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -76,9 +78,12 @@ fun SignInScreen() {
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
-    var finished by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
+    // The page is on YouTube Music with a session in the jar: it can be taken when the listener says so
+    var ready by remember { mutableStateOf(false) }
+    var taking by remember { mutableStateOf(false) }
+    var web by remember { mutableStateOf<WebView?>(null) }
     var importing by remember { mutableStateOf(false) }
     if (importing) ImportLinkDialog(onDismiss = { importing = false })
     // Signed in, and the account has channels: which one is the YouTube Music to use
@@ -105,9 +110,42 @@ fun SignInScreen() {
         )
     }
 
+    fun take() {
+        val view = web ?: return
+        val cookies = CookieManager.getInstance().getCookie(MUSIC_ORIGIN)
+        if (taking || cookies == null || !hasSession(cookies)) return
+        taking = true
+        // Written out now: the page closes in a moment, and a jar saved after that is the one the next sign-in reads
+        CookieManager.getInstance().flush()
+        view.evaluateJavascript(WHO_IS_THIS) { raw ->
+            val who = PageIdentity.parse(raw)
+            if (who == null) {
+                taking = false
+                scope.launch { toast.showSnackbar(context.getString(R.string.signin_not_yet)) }
+                return@evaluateJavascript
+            }
+            graph.account.signIn(cookies, who.profile)
+            scope.launch {
+                // Checked against YouTube before it counts: once more if the first ask stumbles
+                val info = runCatching { graph.ytm.fetchAccountInfo() }.getOrNull()
+                    ?: runCatching { kotlinx.coroutines.delay(1_200); graph.ytm.fetchAccountInfo() }.getOrNull()
+                if (info == null) {
+                    graph.ytm.signOut()
+                    taking = false
+                    ready = false
+                    // A fresh page in the same dress
+                    attempt += 2
+                    toast.showSnackbar(context.getString(R.string.signin_failed))
+                    return@launch
+                }
+                val choices = runCatching { graph.ytm.profiles() }.getOrDefault(emptyList())
+                if (choices.size > 1) profiles = choices else done(info.name)
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
-        val nav = com.nimaa.hidara.ui.LocalNav.current
-        androidx.compose.foundation.layout.Box(Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.statusBars).padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
+        Box(Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.statusBars).padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
             com.nimaa.hidara.ui.components.GlassButton(R.drawable.ph_caret_left, stringResource(R.string.back), { nav.back() })
         }
         Text(
@@ -115,7 +153,7 @@ fun SignInScreen() {
             modifier = Modifier.padding(horizontal = PageGutter),
         )
         Text(
-            stringResource(R.string.signin_note), style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
+            stringResource(if (ready) R.string.signin_ready_note else R.string.signin_note), style = MaterialTheme.typography.bodySmall, color = hidara.fg2,
             modifier = Modifier.padding(horizontal = PageGutter, vertical = 6.dp),
         )
         Spacer(Modifier.height(4.dp))
@@ -127,8 +165,8 @@ fun SignInScreen() {
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PrimaryPill(stringResource(R.string.signin_try_again), {
-                        CookieManager.getInstance().removeAllCookies(null)
                         refused = false
+                        // The other dress for the next try: Chrome if it was the plain web view, and the other way round
                         attempt++
                     })
                     TextButton(onClick = { importing = true }) { Text(stringResource(R.string.import_link), color = hidara.fg0) }
@@ -136,15 +174,18 @@ fun SignInScreen() {
             }
             return@Column
         }
-        if (loading) {
+        if (loading || taking) {
             LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = hidara.accent, trackColor = hidara.bg2)
         }
-        Box(Modifier.fillMaxSize().navigationBarsPadding()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             // A new web view for every attempt, so "Try again" starts clean
             androidx.compose.runtime.key(attempt) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
+                        // Whoever the pages were signed in as before is forgotten first (Google's cookies only),
+                        // or Google would wave the old account straight through without asking
+                        com.nimaa.hidara.data.account.BrowserCookies.forgetGoogle()
                         CookieManager.getInstance().setAcceptCookie(true)
                         WebView(ctx).apply {
                             // Sized to the screen, not to its content, so pages built to fill the window lay out
@@ -152,14 +193,11 @@ fun SignInScreen() {
                                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                             )
-                            // A clean slate each time: a half-finished earlier attempt can be what Google objects to
                             clearCache(true)
                             clearHistory()
                             clearFormData()
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
-                            // First as the web view it is, which Google's music sign-in accepts; if Google still
-                            // refuses, the next try presents it as Chrome instead, which some phones need
                             if (attempt % 2 == 1) looksLikeChrome(this)
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                             webViewClient = object : WebViewClient() {
@@ -174,29 +212,79 @@ fun SignInScreen() {
                                         refused = true
                                         return
                                     }
-                                    if (finished || url == null || !url.startsWith("https://music.youtube.com")) return
-                                    val cookies = CookieManager.getInstance().getCookie("https://music.youtube.com") ?: return
-                                    if (!cookies.contains("SAPISID") && !cookies.contains("__Secure-3PAPISID")) return
-                                    finished = true
-                                    graph.account.signIn(cookies)
-                                    scope.launch {
-                                        val info = runCatching { graph.ytm.fetchAccountInfo() }.getOrNull()
-                                        if (info == null) {
-                                            graph.ytm.signOut()
-                                            finished = false
-                                            toast.showSnackbar(context.getString(R.string.signin_failed))
-                                            return@launch
-                                        }
-                                        val choices = runCatching { graph.ytm.profiles() }.getOrDefault(emptyList())
-                                        if (choices.size > 1) profiles = choices else done(info.name)
-                                    }
+                                    // Arriving on YouTube Music only makes the session takeable. Nothing is taken
+                                    // here: a listener with several channels may still be picking one on this page.
+                                    val cookies = CookieManager.getInstance().getCookie(MUSIC_ORIGIN)
+                                    ready = url?.startsWith(MUSIC_ORIGIN) == true && cookies != null && hasSession(cookies)
                                 }
                             }
+                            web = this
                             loadUrl(SIGN_IN_URL)
                         }
                     },
+                    onRelease = { if (web === it) web = null },
                 )
             }
+        }
+        if (ready) {
+            Column(
+                Modifier.fillMaxWidth().background(hidara.bg1).navigationBarsPadding().padding(horizontal = PageGutter, vertical = 12.dp),
+            ) {
+                PrimaryPill(stringResource(R.string.signin_use_this), { take() }, Modifier.fillMaxWidth())
+            }
+        } else {
+            Spacer(Modifier.navigationBarsPadding())
+        }
+    }
+}
+
+private const val MUSIC_ORIGIN = "https://music.youtube.com"
+
+/** Whether a cookie jar holds the cookie YouTube's requests are signed with. */
+private fun hasSession(cookies: String): Boolean =
+    cookies.split(';').any { it.trim().startsWith("SAPISID=") || it.trim().startsWith("__Secure-3PAPISID=") }
+
+/**
+ * Asks the YouTube Music page who it is signed in as. It answers with an object, which the web
+ * view hands over as JSON; a page that isn't YouTube Music yet answers null.
+ */
+private const val WHO_IS_THIS = """
+(function () {
+  try {
+    var cfg = window.ytcfg;
+    if (!cfg || !cfg.get) return null;
+    var text = function (key) {
+      var v = cfg.get(key);
+      return (v === undefined || v === null || v === '') ? null : String(v);
+    };
+    return { signedIn: !!cfg.get('LOGGED_IN'), page: text('DELEGATED_SESSION_ID'), sync: text('DATASYNC_ID'), index: text('SESSION_INDEX') };
+  } catch (e) {
+    return null;
+  }
+})()
+"""
+
+/** Which account and channel the sign-in page says it is. */
+internal class PageIdentity(val profile: com.nimaa.hidara.data.innertube.YtmProfileId) {
+    companion object {
+        /** From the page's answer; null unless the page says it is signed in. */
+        fun parse(raw: String?): PageIdentity? {
+            val answer = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(raw.orEmpty()) }.getOrNull()
+                as? kotlinx.serialization.json.JsonObject ?: return null
+            fun text(key: String): String? =
+                (answer[key] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+            val signedIn = (answer["signedIn"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+            if (!signedIn) return null
+            val page = text("page")
+            // The sync id reads "channel||account" for a channel and "account||" for the account itself
+            val sync = page ?: text("sync")?.substringBefore("||")?.takeIf { it.isNotBlank() }
+            return PageIdentity(
+                com.nimaa.hidara.data.innertube.YtmProfileId(
+                    authUser = text("index")?.toIntOrNull() ?: 0,
+                    pageId = page,
+                    dataSyncId = sync,
+                ),
+            )
         }
     }
 }

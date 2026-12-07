@@ -11,8 +11,8 @@ import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 
 /**
  * Debug builds only: YouTube's bot check on demand, since a real one needs a
- * VPN. With files/debug-botcheck containing "default", the usual route is
- * walled (the ladder should take over); with "all", every route is.
+ * VPN. With files/debug-botcheck containing "default", the extractor's route
+ * is walled (the direct ones still answer); with "all", every route is.
  *
  *   adb shell run-as com.nimaa.hidara sh -c 'echo all > files/debug-botcheck'
  */

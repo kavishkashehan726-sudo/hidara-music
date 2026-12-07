@@ -243,9 +243,22 @@
     <string name="set_quality_wifi">Quality on Wi-Fi</string>
     <string name="set_quality_mobile">Quality on mobile data</string>
     <string name="set_quality_download">Download quality</string>
+    <string name="quality_max">Max</string>
     <string name="quality_high">High</string>
-    <string name="quality_normal">Normal</string>
-    <string name="quality_saver">Data saver</string>
+    <string name="quality_medium">Medium</string>
+    <string name="quality_low">Low</string>
+    <string name="quality_max_body">256 kbps with your YouTube Music Premium, best available without</string>
+    <string name="quality_high_body">Best available · about 160 kbps Opus</string>
+    <string name="quality_medium_body">About 128 kbps AAC</string>
+    <string name="quality_low_body">About 64 kbps · smallest download</string>
+    <string name="quality_per_hour">%1$d MB/hr</string>
+    <string name="quality_per_hour_up_to">up to %1$d MB/hr</string>
+    <string name="quality_per_song">about %1$d MB a song</string>
+    <string name="quality_on_wifi">On Wi-Fi</string>
+    <string name="quality_on_mobile">On mobile data</string>
+    <string name="quality_while_wifi">While on Wi-Fi. A song that is already playing keeps the quality it started with.</string>
+    <string name="quality_while_mobile">While on mobile data. A song that is already playing keeps the quality it started with.</string>
+    <string name="quality_for_downloads">For songs kept on this phone, whatever the connection.</string>
     <string name="set_level">Level the volume</string>
     <string name="set_level_body">Loud songs come down and quiet ones up, so the volume stays put.</string>
     <string name="set_fade">Fade between songs</string>
@@ -313,6 +326,9 @@
     <!-- Sign in -->
     <string name="signin_title">Sign in to YouTube Music</string>
     <string name="signin_note">You sign in on Google\'s own page. hidara keeps the session on this phone, encrypted, and never sees your password.</string>
+    <string name="signin_ready_note">You\'re in. If your account has more than one channel, pick the one you want from the page\'s account menu, then tap the button below.</string>
+    <string name="signin_use_this">Use this account</string>
+    <string name="signin_not_yet">Finish signing in on the page first.</string>
     <string name="signin_done">Signed in as %1$s</string>
     <string name="signin_failed">Google didn\'t finish signing in. Try again.</string>
     <string name="signin_refused_title">Google didn\'t allow signing in here this time</string>

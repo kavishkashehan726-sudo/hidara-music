@@ -7,11 +7,14 @@ import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlin.coroutines.resume
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -147,15 +150,72 @@ object SpotifyWebToken {
 
     /**
      * Opens [path] and collects the player's calls named in [operations], returning once it has
-     * them all or [timeoutMs] has passed (with whatever it has by then).
+     * them all (or the first of them, with [all] off) or [timeoutMs] has passed, with whatever it
+     * has by then.
      */
-    suspend fun calls(context: Context, spDc: String?, path: String, operations: Set<String>, timeoutMs: Long = 30_000): Map<String, SpotifyCall> {
+    suspend fun calls(
+        context: Context,
+        spDc: String?,
+        path: String,
+        operations: Set<String>,
+        timeoutMs: Long = 30_000,
+        all: Boolean = true,
+    ): Map<String, SpotifyCall> {
         val seen = java.util.concurrent.ConcurrentHashMap<String, SpotifyCall>()
         watch(context, spDc, path, timeoutMs) { _, call ->
             if (call != null && call.operation in operations && !seen.containsKey(call.operation)) seen[call.operation] = call
-            if (seen.keys.containsAll(operations)) true else null
+            val enough = if (all) seen.keys.containsAll(operations) else seen.isNotEmpty()
+            if (enough) true else null
         }
         return HashMap(seen)
+    }
+
+    /**
+     * What one look at the player with a session cookie showed. [signedIn] is true when the player
+     * said someone is (its token, or a question only a signed-in player asks), false when it said
+     * nobody is, and null when it never said either way (it didn't load in time).
+     */
+    class Look(val signedIn: Boolean?, val calls: Map<String, SpotifyCall>)
+
+    /**
+     * Opens [path] to see whether [spDc] is a live session, collecting the calls named in
+     * [operations] on the way. It ends as soon as the player says nobody is signed in, when every
+     * call has been seen, or [graceMs] after the player showed someone is: the calls are a bonus,
+     * and a slow page is no reason to keep a person waiting who is plainly signed in.
+     */
+    suspend fun look(
+        context: Context,
+        spDc: String,
+        path: String,
+        operations: Set<String>,
+        proof: Set<String>,
+        timeoutMs: Long = 30_000,
+        graceMs: Long = 6_000,
+    ): Look = kotlinx.coroutines.coroutineScope {
+        val seen = java.util.concurrent.ConcurrentHashMap<String, SpotifyCall>()
+        val signedIn = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
+        val since = java.util.concurrent.atomic.AtomicLong(0)
+        val watching = launch {
+            watch(context, spDc, path, timeoutMs) { token, call ->
+                token?.anonymous?.let { anonymous ->
+                    // A "someone is signed in" is never taken back by a later anonymous token
+                    if (signedIn.get() != true) signedIn.set(!anonymous)
+                }
+                if (call != null && call.operation in operations) {
+                    seen.putIfAbsent(call.operation, call)
+                    if (call.operation in proof) signedIn.set(true)
+                }
+                if (signedIn.get() == true) since.compareAndSet(0, System.currentTimeMillis())
+                if (signedIn.get() == false || seen.keys.containsAll(operations)) true else null
+            }
+        }
+        // The grace is timed here, not from the player's next call: a stalled page makes no more calls
+        while (watching.isActive) {
+            kotlinx.coroutines.delay(250)
+            val at = since.get()
+            if (at != 0L && System.currentTimeMillis() - at > graceMs) watching.cancel()
+        }
+        Look(signedIn.get(), HashMap(seen))
     }
 
     /** Opens the player at [path] and hands each token and call to [pick] until it returns something. */
@@ -164,29 +224,32 @@ object SpotifyWebToken {
         val app = context.applicationContext
         val main = Handler(Looper.getMainLooper())
         var view: WebView? = null
-        val found = withTimeoutOrNull(timeoutMs) {
-            suspendCancellableCoroutine { cont ->
-                main.post {
-                    runCatching {
-                        view = open(app, spDc, path) { token, call ->
-                            if (!cont.isActive) return@open
-                            val result = runCatching { pick(token, call) }.getOrNull()
-                            if (result != null) cont.resume(result)
+        try {
+            return withTimeoutOrNull(timeoutMs) {
+                suspendCancellableCoroutine { cont ->
+                    main.post {
+                        runCatching {
+                            view = open(app, spDc, path) { token, call ->
+                                if (!cont.isActive) return@open
+                                val result = runCatching { pick(token, call) }.getOrNull()
+                                if (result != null) cont.resume(result)
+                            }
+                        }.onFailure {
+                            Log.w(TAG, "The web player couldn't be loaded", it)
+                            if (cont.isActive) cont.resume(null)
                         }
-                    }.onFailure {
-                        Log.w(TAG, "The web player couldn't be loaded", it)
-                        if (cont.isActive) cont.resume(null)
                     }
                 }
             }
-        }
-        main.post {
-            view?.let {
-                it.stopLoading()
-                it.destroy()
+        } finally {
+            // Also when the wait is called off: the page must never be left running out of sight
+            main.post {
+                view?.let {
+                    it.stopLoading()
+                    it.destroy()
+                }
             }
         }
-        return found
     }
 
     @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
@@ -227,6 +290,16 @@ object SpotifyWebToken {
         }
         WebViewCompat.addDocumentStartJavaScript(view, HOOK, origins)
         view.webViewClient = WebViewClient()
+        view.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest) {
+                // The player draws nothing, and so asks its API nothing, until it may use the phone's
+                // own protected playback, as any browser lets it. Only that is allowed, only to the
+                // player, and nothing is ever played here.
+                val wanted = arrayOf(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID)
+                val player = request.origin?.host == "open.spotify.com"
+                if (player && request.resources.any { it in wanted }) request.grant(wanted) else request.deny()
+            }
+        }
         view.loadUrl(PLAYER + path)
         return view
     }

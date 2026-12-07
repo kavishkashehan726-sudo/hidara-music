@@ -52,6 +52,18 @@ internal object SpotifyGraph {
         return out.values.toList()
     }
 
+    /** How many Liked Songs there are, as the person's library lists them. Null when it doesn't say. */
+    fun likedCount(answer: JsonElement): Int? {
+        var count: Int? = null
+        typed(answer, "PseudoPlaylist") { node ->
+            if (count == null && node.text("uri") == "spotify:collection:tracks") count = node.long("count")?.toInt()
+        }
+        return count
+    }
+
+    /** The `uri` a query was asked about, from its body. */
+    fun uriOf(body: JsonElement): String? = ((body as? JsonObject)?.get("variables") as? JsonObject)?.text("uri")
+
     /** The first `totalCount` in an answer: how many songs a list has in all. */
     fun total(answer: JsonElement): Int? = first(answer, "totalCount")?.let { (it as? JsonPrimitive)?.longOrNull?.toInt() }
 

@@ -297,6 +297,9 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                         composable("liked") { LikedScreen() }
                         composable("settings") { SettingsScreen() }
                         composable("effects") { EffectsScreen() }
+                        composable("quality/{which}") {
+                            com.nimaa.hidara.ui.settings.QualityScreen(com.nimaa.hidara.ui.settings.QualityFor.of(it.arguments?.getString("which")))
+                        }
                         composable("signin") { Box(Modifier.padding(pad)) { SignInScreen() } }
                         composable("spotify-signin") { Box(Modifier.padding(pad)) { com.nimaa.hidara.ui.library.SpotifySignInScreen() } }
                         composable("spotify") { com.nimaa.hidara.ui.library.SpotifyLibraryScreen() }

@@ -44,6 +44,9 @@ class NewPipeDownloader(private val client: OkHttpClient) : Downloader() {
             builder.removeHeader(name)
             values.forEach { builder.addHeader(name, it) }
         }
+        // Building a stream asks YouTube what plays next as well. Nothing here reads that answer, and
+        // it is the slowest request of the lot, so it gets an empty one straight away.
+        if (NEXT_PATH in request.url()) return Response(200, "OK", emptyMap(), NO_NEXT, request.url())
         val saved = playerFile(request)
         saved?.takeIf { it.isFile }?.let { file ->
             runCatching { file.readText() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { text ->
@@ -94,6 +97,11 @@ class NewPipeDownloader(private val client: OkHttpClient) : Downloader() {
         @Volatile var playerDir: java.io.File? = null
 
         private val PLAYER_JS = Regex("""/s/player/([A-Za-z0-9_-]+)/(.+?\.js)(?:$|\?)""")
+
+        private const val NEXT_PATH = "/youtubei/v1/next"
+
+        /** An up-next answer with nothing in it. The extractor refuses bodies under fifty characters. */
+        private const val NO_NEXT = """{"responseContext":{},"contents":{},"currentVideoEndpoint":{},"trackingParams":""}"""
     }
 }
 
@@ -109,9 +117,48 @@ data class ResolvedStream(
     val headers: Map<String, String> = emptyMap(),
     /** Which route got it, for logs and tests. */
     val via: String = "newpipe",
-)
+) {
+    /**
+     * What the audio cache files this stream's bytes under. It names the format as well as the song:
+     * the same song at another quality is a different file, and the two must never be stitched together.
+     */
+    val cacheKey: String
+        get() = "yt:$videoId:" + (ITAG.find(url)?.groupValues?.get(1) ?: mimeType.substringAfter('/').ifBlank { "audio" })
 
-enum class StreamQuality { High, Normal, DataSaver }
+    private companion object {
+        val ITAG = Regex("""[?&]itag=(\d+)""")
+    }
+}
+
+/**
+ * How much data a stream may use. Max and High both take the best YouTube offers; Max asks with the
+ * listener's own account first, which is where a Premium account's 256 kbps comes from.
+ */
+enum class StreamQuality(val maxKbps: Int) {
+    Max(Int.MAX_VALUE),
+    High(Int.MAX_VALUE),
+    Medium(140),
+    Low(70),
+    ;
+
+    /** About how much an hour of listening downloads, in megabytes. */
+    val megabytesPerHour: Int
+        get() = when (this) {
+            Max -> 115
+            High -> 72
+            Medium -> 58
+            Low -> 29
+        }
+
+    companion object {
+        /** By its saved name; the names older versions saved still read. */
+        fun named(name: String?): StreamQuality? = when (name) {
+            "Normal" -> Medium
+            "DataSaver" -> Low
+            else -> entries.firstOrNull { it.name == name }
+        }
+    }
+}
 
 open class StreamUnavailableException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
@@ -134,13 +181,16 @@ class BotCheckException(val signedIn: Boolean, val onVpn: Boolean = false) : Str
 /**
  * Turns a YouTube video id into an audio stream URL.
  *
- * The usual route is NewPipeExtractor, which handles YouTube's ciphers. When
- * YouTube answers with its bot check (common on VPNs), the same ladder as the
- * desktop app's: other YouTube apps' clients are asked instead (with the
- * account's cookies first when signed in), and each candidate URL must serve
- * real bytes before it's used. Whatever gets through is tried first for the
- * next 30 minutes; when nothing does, songs fail straight away for 5 minutes
- * rather than walking the whole ladder each time.
+ * The usual route asks YouTube directly, as one of its own apps would: a
+ * single small request whose answer already holds a plain address, so a song
+ * starts without the watch page or YouTube's player code being fetched.
+ * NewPipeExtractor, which does read both, is next. When YouTube answers with
+ * its bot check (common on VPNs) the rest of the ladder is walked, as the
+ * desktop app does: other clients, and the account's cookies when signed in.
+ * Each candidate URL must serve real bytes before it's used. Whatever gets
+ * through is tried first for the next 30 minutes; when nothing does, songs
+ * fail straight away for 5 minutes rather than walking the whole ladder each
+ * time.
  */
 class StreamResolver(
     private val client: OkHttpClient,
@@ -150,7 +200,13 @@ class StreamResolver(
     /** Whether the phone's connection goes through a VPN, for the message. */
     private val onVpn: () -> Boolean = { false },
 ) {
-    private val cache = ConcurrentHashMap<String, ResolvedStream>()
+    /** A stream that was found, the quality it was found for, and when the player last read from it (0: never). */
+    private class Held(val stream: ResolvedStream, val quality: StreamQuality, @Volatile var playedAt: Long = 0)
+
+    private val cache = ConcurrentHashMap<String, Held>()
+
+    /** Songs being looked up right now, so playback and the read-ahead never both walk the ladder for one song. */
+    private val walks = ConcurrentHashMap<String, java.util.concurrent.FutureTask<ResolvedStream>>()
     private val json = Json { ignoreUnknownKeys = true }
 
     /** For tests and debug builds: replaces the NewPipe route (null result = the usual route), e.g. to simulate a bot check. */
@@ -191,11 +247,32 @@ class StreamResolver(
         initNewPipe(client)
     }
 
-    fun cached(videoId: String): ResolvedStream? =
-        cache[videoId]?.takeIf { it.expiresAt - System.currentTimeMillis() > MARGIN_MS }
+    /**
+     * The stream already found for a song, while its address is still good. After the quality setting
+     * changes (Wi-Fi to mobile data, say) a song found under the old one is found again, except one
+     * the player read from in the last few minutes: a song that is playing keeps the file it started
+     * with, since the rest of another file can't be joined onto it.
+     */
+    fun cached(videoId: String): ResolvedStream? {
+        val held = cache[videoId] ?: return null
+        val now = System.currentTimeMillis()
+        if (held.stream.expiresAt - now <= MARGIN_MS) return null
+        if (held.quality != quality() && now - held.playedAt > PIN_MS) return null
+        return held.stream
+    }
+
+    /** The player is reading this song's stream: it keeps this one until it has been left alone a while. */
+    fun playing(videoId: String) {
+        cache[videoId]?.playedAt = System.currentTimeMillis()
+    }
 
     /** The stream last found for a song, if it's still known. */
-    fun known(videoId: String): ResolvedStream? = cache[videoId]
+    fun known(videoId: String): ResolvedStream? = cache[videoId]?.stream
+
+    private fun find(videoId: String): ResolvedStream {
+        val quality = quality()
+        return extract(videoId, quality).also { cache[videoId] = Held(it, quality) }
+    }
 
     fun forget(videoId: String) {
         cache.remove(videoId)
@@ -204,7 +281,30 @@ class StreamResolver(
     /** Blocking; call off the main thread (ExoPlayer's loader threads are fine). */
     fun resolveBlocking(videoId: String): ResolvedStream {
         cached(videoId)?.let { return it }
-        return extract(videoId, quality()).also { cache[videoId] = it }
+        val mine = java.util.concurrent.FutureTask { find(videoId) }
+        val running = walks.putIfAbsent(videoId, mine)
+        if (running == null) {
+            try {
+                mine.run()
+            } finally {
+                walks.remove(videoId, mine)
+            }
+            return try {
+                mine.get()
+            } catch (e: java.util.concurrent.ExecutionException) {
+                throw e.cause ?: e
+            }
+        }
+        // Someone else is already asking for this song: wait for their answer. If their try was
+        // cut short (the read-ahead is dropped whenever the queue changes), ask for ourselves.
+        return try {
+            running.get()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw java.io.InterruptedIOException("interrupted while finding $videoId")
+        } catch (e: Exception) {
+            cached(videoId) ?: find(videoId)
+        }
     }
 
     /** A fresh URL at the download quality; not cached, downloads ask once. */
@@ -216,14 +316,17 @@ class StreamResolver(
 
     enum class Route { NewPipe, Account, VisionOs, AndroidVr, IosProducer, Android, TvSimply, WebMusic }
 
-    private fun routes(): List<Route> {
+    private fun routes(quality: StreamQuality): List<Route> {
         val signedIn = auth() != null
         val ladder = buildList {
-            add(Route.NewPipe)
-            if (signedIn) add(Route.Account)
-            // These two give the best audio (Opus 160) and need no player code, once they have a visitor id
+            // Max asks as the listener first: only their own account is offered Premium's 256 kbps
+            if (signedIn && quality == StreamQuality.Max) add(Route.Account)
+            // These two answer in one request with the best free audio (Opus 160) and need no player code.
+            // The headset's addresses often stop serving a megabyte in, which the probe catches, so it goes second.
             add(Route.VisionOs)
             add(Route.AndroidVr)
+            add(Route.NewPipe)
+            if (signedIn && Route.Account !in this) add(Route.Account)
             add(Route.IosProducer)
             add(Route.Android)
             add(Route.TvSimply)
@@ -244,16 +347,17 @@ class StreamResolver(
         var last: Exception? = null
         // After a full miss, once more with a brand-new visitor id: YouTube often lets a fresh one through
         val second = listOf(Route.VisionOs, Route.AndroidVr, Route.IosProducer, Route.Android)
-        val tries = routes().map { it to false } + second.map { it to true }
+        val tries = routes(quality).map { it to false } + second.map { it to true }
         for ((route, fresh) in tries) {
             if (fresh && !botCheck) break
             if (fresh && route == second.first()) visitor(fresh = true)
             try {
                 val stream = attempt(route, videoId, quality)
                 if (route != Route.NewPipe) probe(stream)
-                // Timed from the first win, so after 30 minutes the usual route gets its turn again
-                val won = route.takeIf { it != Route.NewPipe }
-                if (won != winner) {
+                // Timed from the first win, so after 30 minutes the usual order gets its turn again.
+                // A Max listener's account stays first by itself, so it is never the remembered one.
+                val won = route.takeIf { it != Route.Account }
+                if (won != null && won != winner) {
                     winner = won
                     winnerAt = System.currentTimeMillis()
                 }
@@ -321,11 +425,9 @@ class StreamResolver(
     private fun kbps(stream: AudioStream): Int =
         if (stream.averageBitrate > 0) stream.averageBitrate else stream.bitrate / 1000
 
-    private fun <T> pick(byRate: List<T>, quality: StreamQuality, kbps: (T) -> Int): T? = when (quality) {
-        StreamQuality.High -> byRate.lastOrNull()
-        StreamQuality.Normal -> byRate.lastOrNull { kbps(it) <= 140 } ?: byRate.firstOrNull()
-        StreamQuality.DataSaver -> byRate.firstOrNull()
-    }
+    /** The best stream under the quality's ceiling; when even the smallest is over it, the smallest. */
+    private fun <T> pick(byRate: List<T>, quality: StreamQuality, kbps: (T) -> Int): T? =
+        byRate.lastOrNull { kbps(it) <= quality.maxKbps } ?: byRate.firstOrNull()
 
     private fun expiry(url: String): Long =
         EXPIRE.find(url)?.groupValues?.get(1)?.toLongOrNull()?.times(1000) ?: (System.currentTimeMillis() + 5 * 3600_000L)
@@ -485,6 +587,7 @@ class StreamResolver(
 
     companion object {
         private const val MARGIN_MS = 10 * 60_000L
+        private const val PIN_MS = 15 * 60_000L
         private const val STICKY_MS = 30 * 60_000L
         private const val FAIL_FAST_MS = 5 * 60_000L
         private const val VISITOR_TTL_MS = 6 * 3600_000L

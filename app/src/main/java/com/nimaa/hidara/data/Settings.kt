@@ -49,7 +49,7 @@ enum class Transition { Fade, Crossfade, AutoMix }
 /** Everything the person can change, with the defaults a first run gets. */
 data class Prefs(
     val qualityWifi: StreamQuality = StreamQuality.High,
-    val qualityMobile: StreamQuality = StreamQuality.Normal,
+    val qualityMobile: StreamQuality = StreamQuality.Medium,
     val downloadQuality: StreamQuality = StreamQuality.High,
     val levelVolume: Boolean = true,
     val fadeSeconds: Int = 0,
@@ -148,9 +148,9 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     private fun read(p: Preferences): Prefs {
         val d = Prefs()
         return Prefs(
-            qualityWifi = p.enum(K.qualityWifi, d.qualityWifi),
-            qualityMobile = p.enum(K.qualityMobile, d.qualityMobile),
-            downloadQuality = p.enum(K.downloadQuality, d.downloadQuality),
+            qualityWifi = StreamQuality.named(p[K.qualityWifi]) ?: d.qualityWifi,
+            qualityMobile = StreamQuality.named(p[K.qualityMobile]) ?: d.qualityMobile,
+            downloadQuality = StreamQuality.named(p[K.downloadQuality]) ?: d.downloadQuality,
             levelVolume = p[K.levelVolume] ?: d.levelVolume,
             fadeSeconds = p[K.fadeSeconds] ?: d.fadeSeconds,
             transition = p.enum(K.transition, d.transition),

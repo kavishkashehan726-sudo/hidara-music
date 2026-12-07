@@ -10,6 +10,31 @@
       },
       {
         "kind": "new",
+        "title": "Quality for each connection",
+        "text": "Settings › Playback now has a page each for Wi-Fi, mobile data and downloads, with four choices: Max, High, Medium and Low, and how much data an hour each one uses. Max plays 256 kbps with your YouTube Music Premium and the best available without it. Mobile data starts on Medium."
+      },
+      {
+        "kind": "better",
+        "title": "Songs start sooner",
+        "text": "A song is found by a shorter route, so it starts sooner after you tap it, and the next one in the queue starts at once. Changing the quality no longer replays songs from an old copy: each quality keeps its own."
+      },
+      {
+        "kind": "better",
+        "title": "Lyrics that are easier to follow",
+        "text": "The lines ahead stay readable instead of fading out, the line being sung hands over more smoothly, and the lines sit a little closer together."
+      },
+      {
+        "kind": "better",
+        "title": "A steadier YouTube Music sign-in",
+        "text": "hidara now waits until you tap Use this account, so it never takes a half-finished sign-in, and it checks the account before keeping it. Signing out also clears Google's page, so you can sign in with another account."
+      },
+      {
+        "kind": "fixed",
+        "title": "Your Spotify opens in seconds",
+        "text": "Your Spotify could take half a minute to open, and Liked Songs sometimes never came. Both are fixed, and Liked Songs shows how many songs it has. Connecting no longer fails just because Spotify was slow to answer."
+      },
+      {
+        "kind": "new",
         "title": "Pick up where your PC left off",
         "text": "Signed in to your hidara account, Home offers the song your PC was playing, at the same spot: tap Continue and it carries on here."
       },

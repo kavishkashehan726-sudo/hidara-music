@@ -43,7 +43,7 @@ class HidaraDataSourceFactory(
         val stream = resolver.resolveBlocking(videoId)
         val spec = DataSpec.Builder()
             .setUri(stream.url)
-            .setKey("yt:$videoId")
+            .setKey(stream.cacheKey)
             .setPosition(0)
             .setLength(bytes)
             .setHttpRequestHeaders(stream.headers)
@@ -77,12 +77,13 @@ class HidaraDataSourceFactory(
                     return local.open(dataSpec.withUri(Uri.fromFile(file)))
                 }
                 val stream = resolver.resolveBlocking(id)
+                resolver.playing(id)
                 android.util.Log.i("hidara", "stream $id via ${stream.via} (${stream.mimeType}, ${stream.bitrate} kbps)")
                 active = remote
                 return remote.open(
                     dataSpec.buildUpon()
                         .setUri(stream.url)
-                        .setKey("yt:$id")
+                        .setKey(stream.cacheKey)
                         .setHttpRequestHeaders(dataSpec.httpRequestHeaders + stream.headers)
                         .build(),
                 )

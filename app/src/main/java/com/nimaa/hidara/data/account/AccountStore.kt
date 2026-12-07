@@ -60,10 +60,18 @@ class AccountStore(context: Context) {
         }
     }
 
-    fun signIn(cookie: String) {
-        // A new session starts on the account's own profile; a channel is picked after
-        prefs.edit().putString(COOKIE, encrypt(cookie)).remove(AUTH_USER).remove(PAGE_ID).remove(DATASYNC_ID).commit()
-        _auth.value = YtmAuth(cookie)
+    /**
+     * A new session, speaking for [profile]: the channel the sign-in page was showing when the
+     * listener said "use this one". Without one it is the account's own profile.
+     */
+    fun signIn(cookie: String, profile: YtmProfileId = YtmProfileId()) {
+        prefs.edit()
+            .putString(COOKIE, encrypt(cookie))
+            .putInt(AUTH_USER, profile.authUser)
+            .putString(PAGE_ID, profile.pageId)
+            .putString(DATASYNC_ID, profile.dataSyncId)
+            .commit()
+        _auth.value = YtmAuth(cookie, profile)
     }
 
     /** Speak for another profile of the signed-in accounts from now on. */
@@ -93,6 +101,8 @@ class AccountStore(context: Context) {
         prefs.edit().clear().commit()
         _auth.value = null
         _info.value = null
+        // The sign-in page's own copy too, or the next sign-in could only be this same account
+        BrowserCookies.forgetGoogle()
     }
 
     /**

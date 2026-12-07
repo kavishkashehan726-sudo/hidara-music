@@ -54,6 +54,9 @@ class SpotifyAccount(private val context: Context, http: OkHttpClient) {
     private val templates = java.util.concurrent.ConcurrentHashMap<String, Pair<SpotifyCall, Long>>()
     private val canvases = LruCache<String, String>(120)
 
+    /** The playlist the player keeps Liked Songs in, once it has been seen opening them. */
+    @Volatile private var likedUri: String? = null
+
     private val _linked = MutableStateFlow(prefs.contains(COOKIE))
     val linked: StateFlow<Boolean> = _linked.asStateFlow()
 
@@ -63,17 +66,25 @@ class SpotifyAccount(private val context: Context, http: OkHttpClient) {
     private fun spDc(): String? = prefs.getString(COOKIE, null)?.let { runCatching { box.open(it) }.getOrNull() }
 
     /**
-     * Links the account with the session cookie Spotify's sign-in page left behind. The player
-     * is opened with it once: only a signed-in player asks for the person's library, so that
-     * call is the proof it's a live session. Returns who it is, or null if it isn't one.
+     * Links the account with the session cookie Spotify's sign-in page left behind. The cookie came
+     * from Spotify's own page a moment ago, so it is kept unless the player itself says nobody is
+     * signed in with it. The player is opened once to hear that, and whatever it asks about the
+     * person's library on the way is kept to ask again later; a player that is slow or doesn't load
+     * just now doesn't undo a sign-in. Returns who it is, or null if the player refused the cookie.
      */
     suspend fun link(spDc: String): SpotifyMe? {
-        val seen = SpotifyWebToken.calls(context, spDc, "/collection/tracks", setOf(LIBRARY, LIKED_TRACKS, PROFILE))
-        if (LIBRARY !in seen && LIKED_TRACKS !in seen) return null
+        val look = SpotifyWebToken.look(
+            context, spDc, LIKED_PATH,
+            operations = setOf(LIBRARY, PLAYLIST, PROFILE),
+            proof = setOf(LIBRARY, PLAYLIST),
+        )
+        if (look.signedIn == false) return null
+        val seen = look.calls
         val now = System.currentTimeMillis()
         lock.withLock {
             templates.clear()
             seen.forEach { (op, call) -> templates[op] = call to now }
+            likedUri = seen[PLAYLIST]?.let(::askedAbout)
         }
         val me = seen[PROFILE]?.let { call -> runCatching { SpotifyGraph.profile(json.parseToJsonElement(call.answer)) }.getOrNull() }
             ?: SpotifyMe("Spotify", null)
@@ -88,26 +99,26 @@ class SpotifyAccount(private val context: Context, http: OkHttpClient) {
     fun unlink() {
         prefs.edit().clear().commit()
         templates.clear()
+        likedUri = null
         canvases.evictAll()
         _linked.value = false
         _me.value = null
-        // The web views' copy of the session goes too
-        CookieManager.getInstance().setCookie("https://open.spotify.com", "sp_dc=; Domain=.spotify.com; Path=/; Max-Age=0")
-        CookieManager.getInstance().flush()
+        // The web views' copy of the session goes too, or the next "Connect" would walk straight back in
+        com.nimaa.hidara.data.account.BrowserCookies.forgetSpotify()
     }
 
     /** Liked Songs first, then the person's playlists, as Spotify lists them now. */
     suspend fun playlists(): List<SpotifyPlaylistRef> {
-        val liked = runCatching { SpotifyGraph.total(query(LIKED_TRACKS, "/collection/tracks", mapOf("offset" to num(0), "limit" to num(1)))) }
-            .getOrNull() ?: -1
-        val out = mutableListOf(SpotifyPlaylistRef(null, LIKED, null, liked, null))
+        val out = mutableListOf(SpotifyPlaylistRef(null, LIKED, null, -1, null))
         val seen = HashSet<String>()
         var offset = 0
         while (out.size < MAX_PLAYLISTS) {
             val page = query(
-                LIBRARY, "/collection/tracks",
+                LIBRARY, LIKED_PATH,
                 mapOf("offset" to num(offset), "limit" to num(PAGE), "flatten" to JsonPrimitive(true)),
             )
+            // The library's first page says how many Liked Songs there are, so they cost no question of their own
+            if (offset == 0) SpotifyGraph.likedCount(page)?.let { out[0] = out[0].copy(count = it) }
             val found = SpotifyGraph.playlists(page).filter { seen.add(it.id!!) }
             out += found
             val total = SpotifyGraph.total(page) ?: 0
@@ -123,7 +134,7 @@ class SpotifyAccount(private val context: Context, http: OkHttpClient) {
         var offset = 0
         while (tracks.size < MAX_TRACKS) {
             val page = if (ref.id == null) {
-                query(LIKED_TRACKS, "/collection/tracks", mapOf("offset" to num(offset), "limit" to num(PAGE)))
+                likedPage(offset)
             } else {
                 query(
                     PLAYLIST, "/playlist/${ref.id}",
@@ -139,6 +150,34 @@ class SpotifyAccount(private val context: Context, http: OkHttpClient) {
         if (tracks.isEmpty()) throw IOException("There are no songs to bring in from ${ref.name}.")
         return SpotifyList(if (ref.id == null) "liked" else "playlist", ref.id ?: "liked", ref.name, ref.owner, ref.cover, tracks.values.toList())
     }
+
+    /**
+     * One page of Liked Songs. The player keeps them in a playlist of their own and opens it like
+     * any other; an older player asked for them with a query of its own, which still works here.
+     */
+    private suspend fun likedPage(offset: Int): JsonObject {
+        val paging = mapOf("offset" to num(offset), "limit" to num(PAGE))
+        val uri = likedList() ?: return query(LIKED_TRACKS, LIKED_PATH, paging)
+        return query(PLAYLIST, LIKED_PATH, paging + ("uri" to JsonPrimitive(uri)))
+    }
+
+    /**
+     * The playlist Liked Songs are kept in, learnt by watching the player open them. Null when the
+     * player lists them the older way instead.
+     */
+    private suspend fun likedList(): String? = lock.withLock {
+        likedUri?.let { return@withLock it }
+        val now = System.currentTimeMillis()
+        if (templates[LIKED_TRACKS]?.let { (_, at) -> now - at < TEMPLATE_LIFE_MS } == true) return@withLock null
+        val cookie = spDc() ?: throw IOException("Connect Spotify first.")
+        val seen = SpotifyWebToken.calls(context, cookie, LIKED_PATH, setOf(PLAYLIST, LIKED_TRACKS), all = false)
+        seen.forEach { (op, call) -> templates[op] = call to now }
+        if (seen.isEmpty()) throw IOException("Spotify isn't answering for your account right now. If it keeps happening, connect it again.")
+        seen[PLAYLIST]?.let(::askedAbout).also { likedUri = it }
+    }
+
+    private fun askedAbout(call: SpotifyCall): String? =
+        runCatching { SpotifyGraph.uriOf(json.parseToJsonElement(call.body)) }.getOrNull()
 
     /**
      * The Canvas for [song], found by searching Spotify the way its player does (only a close
@@ -233,6 +272,9 @@ class SpotifyAccount(private val context: Context, http: OkHttpClient) {
         private const val TAG = "SpotifyAccount"
         private const val COOKIE = "sp_dc"
         const val LIKED = "Liked Songs"
+
+        /** Where the player shows Liked Songs, with the library beside them. */
+        private const val LIKED_PATH = "/collection/tracks"
 
         // The player's own query names
         private const val LIBRARY = "libraryV3"

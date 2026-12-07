@@ -116,15 +116,23 @@ private fun focusAt(items: List<Item>, t: Long): Int {
     return found
 }
 
-/** How bright a line stands by its distance from the one being sung (index 0 is the sung line). */
-private val FALLOFF_AHEAD = floatArrayOf(1f, 0.46f, 0.38f, 0.32f, 0.28f)
-private const val FALLOFF_BEHIND = 0.26f
+/**
+ * How bright a line stands by its distance from the one being sung (index 0 is the sung line). The
+ * next few stay easy to read ahead; only the far ones fall back.
+ */
+private val FALLOFF_AHEAD = floatArrayOf(1f, 0.74f, 0.6f, 0.48f, 0.4f, 0.34f)
+private const val FALLOFF_BEHIND = 0.4f
 
-/** The handover curve: away quickly, in slowly and softly. */
-private val Handover = CubicBezierEasing(0.18f, 0.0f, 0.0f, 1f)
-private const val HANDOVER_MS = 640
-private const val STAGGER_MS = 42L
-private const val LEAD_MS = 260L
+/** How soft a line goes with distance, in dp of blur: a hint of depth, never a smear. */
+private val FALLOFF_BLUR = floatArrayOf(0f, 1f, 1f, 1.7f, 2.4f)
+
+/** The handover curve: a short gather, then away and settled well before the next line. */
+private val Handover = CubicBezierEasing(0.41f, 0.0f, 0.12f, 0.99f)
+private const val HANDOVER_MS = 400
+private const val STAGGER_MS = 24L
+private const val STAGGER_ROWS = 3
+private const val LEAD_MS = 350L
+private const val RESTING_SCALE = 0.98f
 private const val BREAK_MIN_MS = 4_500L
 
 /**
@@ -201,7 +209,7 @@ private fun Synced(
     val focus by remember(list) { derivedStateOf { focusAt(list, time.value) } }
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val gap = with(density) { 20.dp.toPx() }
+    val gap = with(density) { 15.dp.toPx() }
     // Each row's own scroll position, so rows can travel one behind another
     val rows = remember(list) { List(list.size + 1) { Animatable(0f) } }
     var target by remember(list) { mutableStateOf(0f) }
@@ -222,7 +230,7 @@ private fun Synced(
             return@LaunchedEffect
         }
         rows.forEachIndexed { i, row ->
-            val step = (i - (focus - 1)).coerceIn(0, 6)
+            val step = (i - (focus - 1)).coerceIn(0, STAGGER_ROWS)
             launch {
                 delay(step * STAGGER_MS)
                 row.animateTo(target, tween(HANDOVER_MS, easing = Handover))
@@ -320,9 +328,9 @@ private fun LineRow(
         else -> FALLOFF_AHEAD[distance.coerceAtMost(FALLOFF_AHEAD.lastIndex)]
     }
     val alpha by animateFloatAsState(alphaTarget, tween(HANDOVER_MS, easing = Handover), label = "alpha")
-    val blurTarget = if (reading || distance == 0) 0f else (abs(distance) * 1.3f).coerceAtMost(4f)
+    val blurTarget = if (reading) 0f else FALLOFF_BLUR[abs(distance).coerceAtMost(FALLOFF_BLUR.lastIndex)]
     val blur by animateFloatAsState(blurTarget, tween(HANDOVER_MS, easing = Handover), label = "blur")
-    val scale by animateFloatAsState(if (distance == 0) 1f else 0.955f, tween(HANDOVER_MS, easing = Handover), label = "scale")
+    val scale by animateFloatAsState(if (distance == 0) 1f else RESTING_SCALE, tween(HANDOVER_MS, easing = Handover), label = "scale")
     Box(
         Modifier
             .fillMaxWidth()

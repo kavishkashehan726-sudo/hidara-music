@@ -97,12 +97,38 @@ class LiveEngineTest {
         val stream = resolver.resolve("4NRXx6U8ABQ")
         println("stream: ${stream.mimeType} ${stream.bitrate} kbps, ${stream.durationMs} ms")
         val response = http.newCall(
-            Request.Builder().url(stream.url).header("Range", "bytes=0-1023").build(),
+            Request.Builder().url(stream.url).header("Range", "bytes=0-1023")
+                .apply { stream.headers.forEach { (k, v) -> header(k, v) } }.build(),
         ).execute()
         response.use {
             println("range fetch: ${it.code} ${it.header("Content-Type")}")
             assertEquals(206, it.code)
             assertTrue(it.header("Content-Type").orEmpty().startsWith("audio/"))
+        }
+    }
+
+    /** How long a song takes to find, by the usual route and by the extractor, and what each quality gets. */
+    @Test
+    fun aSongIsFoundQuicklyAtEveryQuality() = runBlocking {
+        live()
+        val songs = listOf("4NRXx6U8ABQ", "mzB1VGEGcSU", "kTJczUoc26U")
+        val warm = StreamResolver(http)
+        warm.warmUp(unmetered = false)
+        for (id in songs) {
+            val started = System.nanoTime()
+            val stream = warm.resolve(id)
+            val usual = (System.nanoTime() - started) / 1_000_000
+            val again = System.nanoTime()
+            val extractor = runCatching { warm.viaRoute(StreamResolver.Route.NewPipe, id) }
+            val slow = (System.nanoTime() - again) / 1_000_000
+            println("$id: usual ${usual} ms via ${stream.via} (${stream.mimeType} ${stream.bitrate} kbps, key ${stream.cacheKey}); extractor ${slow} ms ${extractor.exceptionOrNull()?.message.orEmpty()}")
+            assertTrue(stream.url.startsWith("https://"))
+        }
+        for (quality in com.nimaa.hidara.data.stream.StreamQuality.entries) {
+            val resolver = StreamResolver(http, quality = { quality })
+            val stream = resolver.resolve(songs.first())
+            println("$quality: ${stream.mimeType} ${stream.bitrate} kbps via ${stream.via}")
+            assertTrue(stream.bitrate <= quality.maxKbps || quality == com.nimaa.hidara.data.stream.StreamQuality.Low)
         }
     }
 }
