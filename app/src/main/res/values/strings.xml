@@ -333,6 +333,10 @@
     <!-- Updates (website APK) -->
     <string name="channel_updates">Updates</string>
     <string name="set_updates">Updates</string>
+    <string name="notif_like">Like</string>
+    <string name="notif_unlike">Remove like</string>
+    <string name="notif_shuffle_on">Shuffle</string>
+    <string name="notif_shuffle_off">Stop shuffling</string>
     <string name="handoff_title">Continue from %1$s</string>
     <string name="handoff_play">Play here</string>
     <string name="handoff_dismiss">Not now</string>

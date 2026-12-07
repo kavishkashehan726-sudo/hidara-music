@@ -22,7 +22,11 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.TeeAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import android.os.Bundle
+import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
@@ -58,6 +62,8 @@ class PlaybackService : MediaSessionService() {
     companion object {
         private const val SLEEP_FADE_MS = 60_000L
         private const val HANDOFF_EVERY_MS = 30_000L
+        private val LIKE = SessionCommand("com.nimaa.hidara.LIKE", Bundle.EMPTY)
+        private val SHUFFLE = SessionCommand("com.nimaa.hidara.SHUFFLE", Bundle.EMPTY)
 
         /** Whether music is playing right now; an update never installs over it. */
         @Volatile
@@ -135,6 +141,7 @@ class PlaybackService : MediaSessionService() {
         )
 
         scope.launch { restoreQueue() }
+        scope.launch { graph.library.likedIds.collectLatest { liked = it; refreshButtons() } }
         scope.launch { graph.settings.prefs.collectLatest(::applyEffects) }
         scope.launch { PlayerHub.sleepAtSongEnd.collectLatest { player.pauseAtEndOfMediaItems = it } }
         scope.launch { tick() }
@@ -166,6 +173,35 @@ class PlaybackService : MediaSessionService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(mediaItems.map(MediaItems::restoreUri).toMutableList())
+
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+            MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(LIKE).add(SHUFFLE).build(),
+                )
+                .build()
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            when (customCommand.customAction) {
+                LIKE.customAction -> player.currentMediaItem?.let(MediaItems::toSong)?.takeIf { !it.isLocalFile }?.let { song ->
+                    val like = song.id !in liked
+                    liked = if (like) liked + song.id else liked - song.id
+                    refreshButtons()
+                    scope.launch {
+                        graph.library.setLiked(song, like)
+                        runCatching { graph.ytm.rate(song, like) }
+                    }
+                }
+                SHUFFLE.customAction -> player.shuffleModeEnabled = !player.shuffleModeEnabled
+                else -> return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
 
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
@@ -201,7 +237,10 @@ class PlaybackService : MediaSessionService() {
             saveQueue()
             preloader.refresh()
             pushHandoff()
+            refreshButtons()
         }
+
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = refreshButtons()
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
             startPosition = newPosition.positionMs
@@ -266,6 +305,37 @@ class PlaybackService : MediaSessionService() {
                 player.play()
             }
         }
+    }
+
+    @Volatile private var liked: Set<String> = emptySet()
+
+    /** Like and shuffle on the notification, the lock screen and the car, showing where each stands. */
+    private fun refreshButtons() {
+        if (!::session.isInitialized) return
+        val song = player.currentMediaItem?.let(MediaItems::toSong)
+        val buttons = buildList {
+            if (song != null && !song.isLocalFile) {
+                val on = song.id in liked
+                add(
+                    CommandButton.Builder(if (on) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+                        .setDisplayName(getString(if (on) R.string.notif_unlike else R.string.notif_like))
+                        .setCustomIconResId(if (on) R.drawable.ph_heart_fill else R.drawable.ph_heart)
+                        .setSessionCommand(LIKE)
+                        .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
+                        .build(),
+                )
+            }
+            val shuffled = player.shuffleModeEnabled
+            add(
+                CommandButton.Builder(if (shuffled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF)
+                    .setDisplayName(getString(if (shuffled) R.string.notif_shuffle_off else R.string.notif_shuffle_on))
+                    .setCustomIconResId(if (shuffled) R.drawable.ph_shuffle_fill else R.drawable.ph_shuffle)
+                    .setSessionCommand(SHUFFLE)
+                    .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
+                    .build(),
+            )
+        }
+        session.setMediaButtonPreferences(buttons)
     }
 
     /** Where this phone is, for the account's other devices to pick up. Only sent when signed in. */
