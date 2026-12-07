@@ -58,6 +58,11 @@ data class Prefs(
     val haptics: Boolean = false,
     val bassPulse: Boolean = true,
     val lyricsSource: LyricsSource = LyricsSource.Auto,
+    /** A translation under each lyric line, into [lyricsTranslateTo] (blank: the phone's language). */
+    val lyricsTranslate: Boolean = false,
+    val lyricsTranslateTo: String = "",
+    /** Lines in other scripts also shown in Latin letters. */
+    val lyricsRomanise: Boolean = false,
     val coverColors: Boolean = true,
     val pureBlack: Boolean = false,
     val ytmReportPlays: Boolean = true,
@@ -111,6 +116,9 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         val haptics = booleanPreferencesKey("haptics")
         val bassPulse = booleanPreferencesKey("bass_pulse")
         val lyricsSource = stringPreferencesKey("lyrics_source")
+        val lyricsTranslate = booleanPreferencesKey("lyrics_translate")
+        val lyricsTranslateTo = stringPreferencesKey("lyrics_translate_to")
+        val lyricsRomanise = booleanPreferencesKey("lyrics_romanise")
         val coverColors = booleanPreferencesKey("cover_colors")
         val pureBlack = booleanPreferencesKey("pure_black")
         val ytmReportPlays = booleanPreferencesKey("ytm_report_plays")
@@ -147,6 +155,9 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             haptics = p[K.haptics] ?: d.haptics,
             bassPulse = p[K.bassPulse] ?: d.bassPulse,
             lyricsSource = p.enum(K.lyricsSource, d.lyricsSource),
+            lyricsTranslate = p[K.lyricsTranslate] ?: d.lyricsTranslate,
+            lyricsTranslateTo = p[K.lyricsTranslateTo] ?: d.lyricsTranslateTo,
+            lyricsRomanise = p[K.lyricsRomanise] ?: d.lyricsRomanise,
             coverColors = p[K.coverColors] ?: d.coverColors,
             pureBlack = p[K.pureBlack] ?: d.pureBlack,
             ytmReportPlays = p[K.ytmReportPlays] ?: d.ytmReportPlays,
@@ -194,6 +205,9 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 p[K.haptics] = next.haptics
                 p[K.bassPulse] = next.bassPulse
                 p[K.lyricsSource] = next.lyricsSource.name
+                p[K.lyricsTranslate] = next.lyricsTranslate
+                p[K.lyricsTranslateTo] = next.lyricsTranslateTo
+                p[K.lyricsRomanise] = next.lyricsRomanise
                 p[K.coverColors] = next.coverColors
                 p[K.pureBlack] = next.pureBlack
                 p[K.ytmReportPlays] = next.ytmReportPlays

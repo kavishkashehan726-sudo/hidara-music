@@ -126,6 +126,7 @@ class AppGraph(private val app: Application) {
     val innerTube = InnerTube(http, auth = { account.current }, onCookies = account::refresh)
     val music = YouTubeMusic(innerTube)
     val bestParts = com.nimaa.hidara.data.innertube.BestParts(innerTube)
+    val lyricsTranslator = com.nimaa.hidara.data.lyrics.LyricsTranslator(http)
     val streams = StreamResolver(
         if (BuildConfig.DEBUG) DebugBotCheck.wrap(app, resolverHttp) else resolverHttp,
         quality = { if (onWifi()) settings.prefs.value.qualityWifi else settings.prefs.value.qualityMobile },

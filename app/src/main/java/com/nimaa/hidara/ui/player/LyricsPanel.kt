@@ -9,6 +9,7 @@ import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -72,21 +73,30 @@ val LyricStyle = TextStyle(
     color = Color.White,
 )
 
+/** A line's romanisation or translation, under it: smaller, lighter, quieter. */
+val ExtraStyle = TextStyle(
+    fontFamily = Figtree,
+    fontWeight = FontWeight(600),
+    fontSize = 18.sp,
+    lineHeight = 23.sp,
+    color = Color.White.copy(alpha = 0.7f),
+)
+
 /** Something in the lyrics list: a sung line, or a break between lines. */
 private sealed interface Item {
     val start: Long
-    data class Line(val line: LyricLine) : Item { override val start get() = line.start }
+    data class Line(val line: LyricLine, val index: Int) : Item { override val start get() = line.start }
     data class Break(override val start: Long, val end: Long) : Item
 }
 
 /** Lines, with a break wherever the singing stops for a while (and before a long intro). */
 private fun items(lines: List<LyricLine>): List<Item> {
-    val sung = lines.filter { it.text.isNotBlank() && it.words.isNotEmpty() }
+    val sung = lines.withIndex().filter { it.value.text.isNotBlank() && it.value.words.isNotEmpty() }
     val out = ArrayList<Item>(sung.size + 8)
-    sung.firstOrNull()?.let { if (it.start > BREAK_MIN_MS) out += Item.Break(0, it.start) }
-    sung.forEachIndexed { i, line ->
-        out += Item.Line(line)
-        val next = sung.getOrNull(i + 1) ?: return@forEachIndexed
+    sung.firstOrNull()?.let { if (it.value.start > BREAK_MIN_MS) out += Item.Break(0, it.value.start) }
+    sung.forEachIndexed { i, (index, line) ->
+        out += Item.Line(line, index)
+        val next = sung.getOrNull(i + 1)?.value ?: return@forEachIndexed
         val stops = line.words.last().end
         if (next.start - stops >= BREAK_MIN_MS) out += Item.Break(stops, next.start)
     }
@@ -139,6 +149,10 @@ fun LyricsPanel(
     gutter: Dp = 26.dp,
     footer: (@Composable () -> Unit)? = null,
     onScrolled: () -> Unit = {},
+    /** Under each line (by its place in the lyrics): its romanisation and translation, or null. */
+    extras: List<String?> = emptyList(),
+    /** A long press on a line: share it. */
+    onShare: ((Int) -> Unit)? = null,
 ) {
     when (lyrics) {
         null -> Placeholder(stringResource(R.string.lyrics_loading), modifier, padding, gutter)
@@ -147,12 +161,19 @@ fun LyricsPanel(
             modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(horizontal = gutter),
         ) {
             Spacer(Modifier.height(12.dp))
-            Text(lyrics.text, style = LyricStyle.copy(fontSize = 26.sp, lineHeight = 34.sp, color = Color.White.copy(alpha = 0.92f)))
+            if (extras.none { it != null }) {
+                Text(lyrics.text, style = LyricStyle.copy(fontSize = 26.sp, lineHeight = 34.sp, color = Color.White.copy(alpha = 0.92f)))
+            } else {
+                lyrics.text.lines().forEachIndexed { i, line ->
+                    Text(line, style = LyricStyle.copy(fontSize = 26.sp, lineHeight = 34.sp, color = Color.White.copy(alpha = 0.92f)))
+                    extras.getOrNull(i)?.let { Text(it, style = ExtraStyle, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)) }
+                }
+            }
             Spacer(Modifier.height(24.dp))
             footer?.invoke()
             Spacer(Modifier.height(48.dp))
         }
-        is Lyrics.Synced -> Synced(lyrics, time, onSeek, modifier, padding, gutter, footer, onScrolled)
+        is Lyrics.Synced -> Synced(lyrics, time, onSeek, modifier, padding, gutter, footer, onScrolled, extras, onShare)
     }
 }
 
@@ -173,6 +194,8 @@ private fun Synced(
     gutter: Dp,
     footer: (@Composable () -> Unit)?,
     onScrolled: () -> Unit,
+    extras: List<String?>,
+    onShare: ((Int) -> Unit)?,
 ) {
     val list = remember(lyrics) { items(lyrics.lines) }
     val focus by remember(list) { derivedStateOf { focusAt(list, time.value) } }
@@ -244,7 +267,11 @@ private fun Synced(
             list.forEachIndexed { i, item ->
                 val distance = if (focus < 0) i + 1 else i - focus
                 when (item) {
-                    is Item.Line -> LineRow(item.line, distance, reading, time, gutter) { onSeek(item.line.start) }
+                    is Item.Line -> LineRow(
+                        item.line, extras.getOrNull(item.index), distance, reading, time, gutter,
+                        onTap = { onSeek(item.line.start) },
+                        onLongPress = onShare?.let { share -> { share(item.index) } },
+                    )
                     is Item.Break -> BreakDots(item, i == focus, time, gutter)
                 }
             }
@@ -277,7 +304,16 @@ private fun Synced(
 
 /** One sung line in the list, falling off with [distance] from the one being sung. */
 @Composable
-private fun LineRow(line: LyricLine, distance: Int, reading: Boolean, time: State<Long>, gutter: Dp, onTap: () -> Unit) {
+private fun LineRow(
+    line: LyricLine,
+    extra: String?,
+    distance: Int,
+    reading: Boolean,
+    time: State<Long>,
+    gutter: Dp,
+    onTap: () -> Unit,
+    onLongPress: (() -> Unit)?,
+) {
     val alphaTarget = when {
         reading -> if (distance == 0) 1f else 0.62f
         distance < 0 -> FALLOFF_BEHIND
@@ -300,10 +336,13 @@ private fun LineRow(line: LyricLine, distance: Int, reading: Boolean, time: Stat
                     renderEffect = BlurEffect(px, px, TileMode.Decal)
                 }
             }
-            .clickable(remember { MutableInteractionSource() }, null, onClick = onTap)
+            .combinedClickable(remember { MutableInteractionSource() }, null, onLongClick = onLongPress, onClick = onTap)
             .padding(horizontal = gutter),
     ) {
-        SweptLine(line, time, playing = distance == 0 && !reading, style = LyricStyle)
+        Column {
+            SweptLine(line, time, playing = distance == 0 && !reading, style = LyricStyle)
+            if (extra != null) Text(extra, style = ExtraStyle, modifier = Modifier.padding(top = 4.dp))
+        }
     }
 }
 

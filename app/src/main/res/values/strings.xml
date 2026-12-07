@@ -558,4 +558,14 @@
     <string name="fx_fine_tune">Fine-tune</string>
     <string name="fx_hint">Sound effects are here</string>
     <string name="best_part">Best part</string>
+    <string name="lyrics_options">Lyrics</string>
+    <string name="lyrics_translate">Translate</string>
+    <string name="lyrics_translate_body">A translation under each line, when the song is in another language.</string>
+    <string name="lyrics_translate_into">Translate into</string>
+    <string name="lyrics_romanise">Romanise</string>
+    <string name="lyrics_romanise_body">Lines in other scripts also in Latin letters, to sing along.</string>
+    <string name="lyrics_share">Share lyrics</string>
+    <string name="lyrics_share_body">Pick lines and share them as a picture. Or hold a line.</string>
+    <string name="lyrics_share_pick">Pick up to four lines</string>
+    <string name="lyrics_share_extras">Include translation</string>
 </resources>

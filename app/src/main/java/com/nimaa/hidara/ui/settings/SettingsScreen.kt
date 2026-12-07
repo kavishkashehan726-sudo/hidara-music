@@ -130,6 +130,7 @@ fun SettingsScreen() {
         com.nimaa.hidara.data.Transition.AutoMix to stringResource(R.string.transition_automix),
     )
     val lyricsAuto = stringResource(R.string.lyrics_auto_all)
+    val offLabel = stringResource(R.string.set_fade_off)
     val styleTitle = stringResource(R.string.set_player_style)
     val styles = listOf(
         "Full" to stringResource(R.string.player_style_full),
@@ -302,6 +303,27 @@ fun SettingsScreen() {
                         }
                     },
                 )
+                val translateTitle = stringResource(R.string.lyrics_translate)
+                val target = com.nimaa.hidara.ui.player.translateTarget(prefs)
+                GroupRow(
+                    translateTitle, icon = R.drawable.ph_translate_fill, iconColor = Tints.indigo,
+                    subtitle = stringResource(R.string.lyrics_translate_body),
+                    value = if (!prefs.lyricsTranslate) stringResource(R.string.set_fade_off)
+                    else com.nimaa.hidara.ui.player.LyricLanguages.firstOrNull { it.first == target }?.second ?: target,
+                    chevron = true,
+                    onClick = {
+                        choosing = translateTitle to (
+                            listOf(Choice(offLabel, !prefs.lyricsTranslate) { set { copy(lyricsTranslate = false) } }) +
+                                com.nimaa.hidara.ui.player.LyricLanguages.map { (code, name) ->
+                                    Choice(name, prefs.lyricsTranslate && target == code) { set { copy(lyricsTranslate = true, lyricsTranslateTo = code) } }
+                                }
+                            )
+                    },
+                )
+                GroupRow(
+                    stringResource(R.string.lyrics_romanise), icon = R.drawable.ph_quotes_fill, iconColor = Tints.orange,
+                    subtitle = stringResource(R.string.lyrics_romanise_body),
+                ) { IosSwitch(prefs.lyricsRomanise, { v -> set { copy(lyricsRomanise = v) } }) }
                 GroupRow(
                     styleTitle, icon = R.drawable.ph_disc_fill, iconColor = Tints.grey,
                     value = styles.firstOrNull { it.first == styleNow }?.second, chevron = true,

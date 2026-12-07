@@ -180,6 +180,8 @@ fun NowPlaying(song: Song, sheet: PlayerSheetState) {
     var showEffects by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showSources by remember { mutableStateOf(false) }
+    var showLyricOptions by remember { mutableStateOf(false) }
+    var shareFrom by remember { mutableStateOf<Int?>(null) }
     var lyrics by remember(song.id) { mutableStateOf<Lyrics?>(null) }
     var offset by remember(song.id) { mutableLongStateOf(0L) }
     LaunchedEffect(song.id) {
@@ -191,6 +193,11 @@ fun NowPlaying(song: Song, sheet: PlayerSheetState) {
     var motion by remember(song.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(song.id, prefs.moving, style) {
         motion = if (prefs.moving && style != PlayerStyle.Vinyl) graph.motion.forSong(song)?.square else null
+    }
+    // Romanisation and translation under the lines, when asked for
+    var extras by remember(song.id) { mutableStateOf<List<String?>>(emptyList()) }
+    LaunchedEffect(lyrics, prefs.lyricsTranslate, prefs.lyricsTranslateTo, prefs.lyricsRomanise) {
+        extras = lyricExtras(context, song, lyrics, prefs)
     }
     val time = rememberLyricTime({ player.position }, { player.isPlaying.value }, { player.speed }, { player.jumps }, offset)
 
@@ -225,6 +232,15 @@ fun NowPlaying(song: Song, sheet: PlayerSheetState) {
             MenuRow(R.drawable.ph_equalizer, stringResource(R.string.set_equalizer)) { close(); showEffects = true }
             MenuRow(R.drawable.ph_quotes, stringResource(R.string.lyrics_sources), divider = false) { close(); showSources = true }
         }
+    }
+    if (showLyricOptions) {
+        LyricsOptionsSheet(
+            onShare = { showLyricOptions = false; shareFrom = -1 },
+            onDismiss = { showLyricOptions = false },
+        )
+    }
+    shareFrom?.let { from ->
+        LyricShareSheet(song, lyrics, extras, from, onDismiss = { shareFrom = null })
     }
     if (showSources) {
         LyricsSourceSheet(
@@ -355,6 +371,8 @@ fun NowPlaying(song: Song, sheet: PlayerSheetState) {
                                 }
                             },
                             onScrolled = { touched++ },
+                            extras = extras,
+                            onShare = { shareFrom = it },
                         )
                     }
                     PlayerMode.Queue -> QueuePanel(
@@ -385,6 +403,10 @@ fun NowPlaying(song: Song, sheet: PlayerSheetState) {
                 Column(Modifier.weight(1f)) {
                     Text(song.title, style = MaterialTheme.typography.titleSmall, color = Ink.full, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(song.artistLine, style = MaterialTheme.typography.bodySmall, color = Ink.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (mode == PlayerMode.Lyrics && (lyrics is Lyrics.Synced || lyrics is Lyrics.Plain)) {
+                    CircleButton(R.drawable.ph_translate_fill, stringResource(R.string.lyrics_options), filled = prefs.lyricsTranslate || prefs.lyricsRomanise) { showLyricOptions = true }
+                    Spacer(Modifier.width(8.dp))
                 }
                 LikeButton(song, song.id in liked)
                 Spacer(Modifier.width(8.dp))
