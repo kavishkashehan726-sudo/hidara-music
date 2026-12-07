@@ -570,4 +570,14 @@
     <string name="lyrics_share_extras">Include translation</string>
     <string name="set_smart_downloads">Download liked songs</string>
     <string name="set_smart_downloads_body">They save by themselves on Wi-Fi while the battery is fine. Unliking a song removes its download.</string>
+    <string name="profile_title">Use this profile</string>
+    <string name="profile_body">Your Google account has more than one channel. Pick the one whose YouTube Music library, likes and history hidara should use.</string>
+    <string name="profile_in_use">In use</string>
+    <string name="profile_keep">Keep this one</string>
+    <string name="profile_switch">Profile</string>
+    <string name="profile_switch_body">Switch to another channel on your account</string>
+    <string name="profile_loading">Looking for your channels…</string>
+    <string name="profile_only_one">Your account has just this one profile</string>
+    <string name="profile_now">Now using %1$s</string>
+    <string name="profile_failed">Couldn\'t switch profile. Still using the one you had.</string>
 </resources>

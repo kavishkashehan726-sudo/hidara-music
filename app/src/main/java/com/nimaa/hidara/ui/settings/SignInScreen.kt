@@ -81,6 +81,29 @@ fun SignInScreen() {
     var attempt by remember { mutableIntStateOf(0) }
     var importing by remember { mutableStateOf(false) }
     if (importing) ImportLinkDialog(onDismiss = { importing = false })
+    // Signed in, and the account has channels: which one is the YouTube Music to use
+    var profiles by remember { mutableStateOf<List<com.nimaa.hidara.data.account.YtmProfile>?>(null) }
+    fun done(name: String) {
+        profiles = null
+        graph.ytm.syncSoon()
+        scope.launch {
+            toast.showSnackbar(context.getString(R.string.signin_done, name))
+            nav.back()
+        }
+    }
+    profiles?.let { list ->
+        ProfilePickerDialog(
+            profiles = list,
+            onPick = { picked ->
+                scope.launch {
+                    val info = if (picked.selected) graph.account.info.value else graph.ytm.useProfile(picked)
+                    if (info == null) toast.showSnackbar(context.getString(R.string.profile_failed))
+                    done((info ?: graph.account.info.value)?.name.orEmpty())
+                }
+            },
+            onDismiss = { done(graph.account.info.value?.name.orEmpty()) },
+        )
+    }
 
     Column(Modifier.fillMaxSize()) {
         val nav = com.nimaa.hidara.ui.LocalNav.current
@@ -159,9 +182,8 @@ fun SignInScreen() {
                                             toast.showSnackbar(context.getString(R.string.signin_failed))
                                             return@launch
                                         }
-                                        graph.ytm.syncSoon()
-                                        toast.showSnackbar(context.getString(R.string.signin_done, info.name))
-                                        nav.back()
+                                        val choices = runCatching { graph.ytm.profiles() }.getOrDefault(emptyList())
+                                        if (choices.size > 1) profiles = choices else done(info.name)
                                     }
                                 }
                             }

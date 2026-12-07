@@ -61,6 +61,41 @@ class YtmSync(
         return info
     }
 
+    /**
+     * Every profile the signed-in Google accounts can use: each account and each of its
+     * channels (brand accounts). The one in use is marked selected.
+     */
+    suspend fun profiles(): List<YtmProfile> {
+        val answer = api.call("account/accounts_list") {
+            put("requestType", "ACCOUNTS_LIST_REQUEST_TYPE_CHANNEL_SWITCHER")
+            put("callCircumstance", "SWITCHING_USERS_FULL")
+        }
+        return YtmProfiles.parse(answer)
+    }
+
+    /**
+     * Speak for [profile] from now on: its library, likes and history. What was synced from the
+     * profile before is forgotten, like signing in afresh, so nothing of one leaks into the other's
+     * sync. Returns who is now signed in, or null (and the old profile back) if it doesn't take.
+     */
+    suspend fun useProfile(profile: YtmProfile): AccountInfo? {
+        val before = store.current?.profile ?: return null
+        store.useProfile(profile.id)
+        val info = runCatching { fetchAccountInfo() }.getOrNull()
+        if (info == null) {
+            store.useProfile(before)
+            runCatching { fetchAccountInfo() }
+            return null
+        }
+        lock.withLock {
+            settings.putRaw(SNAPSHOT, null)
+            settings.putRaw(OWN, null)
+        }
+        _state.value = State()
+        syncSoon()
+        return info
+    }
+
     fun signOut() {
         store.signOut()
         scope.launch {

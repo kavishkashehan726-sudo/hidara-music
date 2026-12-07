@@ -98,6 +98,25 @@ fun SettingsScreen() {
     var importing by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf<Pair<String, List<Choice>>?>(null) }
     if (importing) ImportLinkDialog(onDismiss = { importing = false })
+    // YouTube Music profiles (the account and its channels), once asked for
+    var profiles by remember { mutableStateOf<List<com.nimaa.hidara.data.account.YtmProfile>?>(null) }
+    var profilesLoading by remember { mutableStateOf(false) }
+    val profileToast = com.nimaa.hidara.ui.components.LocalToast.current
+    profiles?.let { list ->
+        ProfilePickerDialog(
+            profiles = list,
+            onPick = { picked ->
+                profiles = null
+                if (!picked.selected) scope.launch {
+                    val info = graph.ytm.useProfile(picked)
+                    profileToast.showSnackbar(
+                        if (info != null) context.getString(R.string.profile_now, info.name) else context.getString(R.string.profile_failed),
+                    )
+                }
+            },
+            onDismiss = { profiles = null },
+        )
+    }
     var importingSpotify by remember { mutableStateOf(false) }
     if (importingSpotify) com.nimaa.hidara.ui.library.SpotifyImportDialog(onDismiss = { importingSpotify = false })
     choosing?.let { (title, choices) ->
@@ -194,6 +213,22 @@ fun SettingsScreen() {
                         }
                     }
                     androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp, color = hidara.line)
+                    GroupRow(
+                        stringResource(R.string.profile_switch), icon = R.drawable.ph_user_circle_fill, iconColor = Tints.indigo,
+                        subtitle = stringResource(if (profilesLoading) R.string.profile_loading else R.string.profile_switch_body), chevron = true,
+                        onClick = {
+                            if (!profilesLoading) scope.launch {
+                                profilesLoading = true
+                                val list = runCatching { graph.ytm.profiles() }.getOrNull()
+                                profilesLoading = false
+                                when {
+                                    list == null -> profileToast.showSnackbar(context.getString(R.string.profile_failed))
+                                    list.size <= 1 -> profileToast.showSnackbar(context.getString(R.string.profile_only_one))
+                                    else -> profiles = list
+                                }
+                            }
+                        },
+                    )
                     GroupRow(stringResource(R.string.set_sync_now), icon = R.drawable.ph_arrow_clockwise, iconColor = Tints.blue, divider = true, onClick = { scope.launch { graph.ytm.sync() } })
                     GroupRow(stringResource(R.string.set_report_plays), icon = R.drawable.ph_chart_bar_fill, iconColor = Tints.green, subtitle = stringResource(R.string.set_report_plays_body)) {
                         IosSwitch(prefs.ytmReportPlays, { v -> set { copy(ytmReportPlays = v) } })

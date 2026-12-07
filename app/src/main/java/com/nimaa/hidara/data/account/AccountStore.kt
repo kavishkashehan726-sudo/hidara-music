@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.nimaa.hidara.data.innertube.YtmAuth
+import com.nimaa.hidara.data.innertube.YtmProfileId
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -60,9 +61,28 @@ class AccountStore(context: Context) {
     }
 
     fun signIn(cookie: String) {
-        prefs.edit().putString(COOKIE, encrypt(cookie)).commit()
+        // A new session starts on the account's own profile; a channel is picked after
+        prefs.edit().putString(COOKIE, encrypt(cookie)).remove(AUTH_USER).remove(PAGE_ID).remove(DATASYNC_ID).commit()
         _auth.value = YtmAuth(cookie)
     }
+
+    /** Speak for another profile of the signed-in accounts from now on. */
+    @Synchronized
+    fun useProfile(profile: YtmProfileId) {
+        val current = _auth.value ?: return
+        prefs.edit()
+            .putInt(AUTH_USER, profile.authUser)
+            .putString(PAGE_ID, profile.pageId)
+            .putString(DATASYNC_ID, profile.dataSyncId)
+            .commit()
+        _auth.value = YtmAuth(current.cookie, profile)
+    }
+
+    private fun profile() = YtmProfileId(
+        authUser = prefs.getInt(AUTH_USER, 0),
+        pageId = prefs.getString(PAGE_ID, null),
+        dataSyncId = prefs.getString(DATASYNC_ID, null),
+    )
 
     fun setInfo(info: AccountInfo) {
         prefs.edit().putString("name", info.name).putString("handle", info.handle).putString("photo", info.photo).commit()
@@ -104,12 +124,12 @@ class AccountStore(context: Context) {
         if (!changed) return
         val merged = cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
         runCatching { prefs.edit().putString(COOKIE, encrypt(merged)).apply() }
-        _auth.value = YtmAuth(merged)
+        _auth.value = YtmAuth(merged, current.profile)
     }
 
     private fun load(): YtmAuth? {
         val stored = prefs.getString(COOKIE, null) ?: return null
-        return runCatching { YtmAuth(decrypt(stored)) }.getOrNull()
+        return runCatching { YtmAuth(decrypt(stored), profile()) }.getOrNull()
     }
 
     private fun key(): SecretKey {
@@ -146,5 +166,8 @@ class AccountStore(context: Context) {
         private const val ALIAS = "hidara_ytm"
         private const val TRANSFORM = "AES/GCM/NoPadding"
         private const val COOKIE = "cookie"
+        private const val AUTH_USER = "auth_user"
+        private const val PAGE_ID = "page_id"
+        private const val DATASYNC_ID = "datasync_id"
     }
 }

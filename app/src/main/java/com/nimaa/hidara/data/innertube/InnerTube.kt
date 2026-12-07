@@ -19,8 +19,15 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-/** A signed-in YouTube Music session: the cookies the sign-in page left behind. */
-class YtmAuth(val cookie: String) {
+/**
+ * Which of the signed-in Google accounts ([authUser], 0 for the first) and which of its
+ * channels ([pageId], null for the account's own) requests speak for. [dataSyncId] is the
+ * id YouTube's web client keeps per profile.
+ */
+data class YtmProfileId(val authUser: Int = 0, val pageId: String? = null, val dataSyncId: String? = null)
+
+/** A signed-in YouTube Music session: the cookies the sign-in page left behind, and the profile in use. */
+class YtmAuth(val cookie: String, val profile: YtmProfileId = YtmProfileId()) {
     /** The cookie YouTube's own web client signs requests with. */
     val sapisid: String? = cookieValue("SAPISID") ?: cookieValue("__Secure-3PAPISID")
 
@@ -35,6 +42,19 @@ class YtmAuth(val cookie: String) {
         val digest = MessageDigest.getInstance("SHA-1").digest("$nowSeconds $id $origin".toByteArray())
         val hex = digest.joinToString("") { "%02x".format(it) }
         return "SAPISIDHASH ${nowSeconds}_$hex"
+    }
+
+    /** Signs a request to [origin] as this session and profile. */
+    fun sign(request: Request.Builder, origin: String): Request.Builder = request.apply {
+        header("Cookie", cookie)
+        authorization(origin)?.let { header("Authorization", it) }
+        header("X-Goog-AuthUser", profile.authUser.toString())
+        profile.pageId?.let { header("X-Goog-PageId", it) }
+    }
+
+    /** The `context.user` part of a request body, speaking for the chosen channel. */
+    fun user(builder: JsonObjectBuilder) {
+        profile.pageId?.let { builder.put("onBehalfOfUser", it) }
     }
 }
 
@@ -60,7 +80,7 @@ class InnerTube(
     private val clientVersion: String =
         "1." + LocalDate.now(ZoneOffset.UTC).minusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE) + ".01.00"
 
-    private fun JsonObjectBuilder.context() {
+    private fun JsonObjectBuilder.context(account: YtmAuth?) {
         putJsonObject("context") {
             putJsonObject("client") {
                 put("clientName", "WEB_REMIX")
@@ -69,7 +89,10 @@ class InnerTube(
                 put("gl", locale.country.ifBlank { "US" })
                 visitorData?.let { put("visitorData", it) }
             }
-            putJsonObject("user") { put("lockedSafetyMode", false) }
+            putJsonObject("user") {
+                put("lockedSafetyMode", false)
+                account?.user(this)
+            }
         }
     }
 
@@ -79,8 +102,9 @@ class InnerTube(
         anonymous: Boolean = false,
         body: JsonObjectBuilder.() -> Unit,
     ): JsonObject = withContext(Dispatchers.IO) {
+        val account = if (anonymous) null else auth()
         val payload = buildJsonObject {
-            context()
+            context(account)
             body()
         }
         val request = Request.Builder()
@@ -94,12 +118,7 @@ class InnerTube(
             .header("X-YouTube-Client-Version", clientVersion)
             .apply {
                 visitorData?.let { header("X-Goog-Visitor-Id", it) }
-                val account = if (anonymous) null else auth()
-                if (account != null) {
-                    header("Cookie", account.cookie)
-                    account.authorization(ORIGIN)?.let { header("Authorization", it) }
-                    header("X-Goog-AuthUser", "0")
-                }
+                account?.sign(this, ORIGIN)
             }
             .build()
         http.newCall(request).execute().use { response ->

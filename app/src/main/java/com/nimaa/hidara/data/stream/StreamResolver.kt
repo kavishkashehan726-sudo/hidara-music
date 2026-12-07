@@ -380,6 +380,7 @@ class StreamResolver(
                     c.extra.forEach { (k, v) -> put(k, v) }
                     c.androidSdk?.let { put("androidSdkVersion", it) }
                 }
+                account?.profile?.pageId?.let { page -> putJsonObject("user") { put("onBehalfOfUser", page) } }
             }
             put("videoId", videoId)
             put("contentCheckOk", true)
@@ -403,11 +404,7 @@ class StreamResolver(
             .apply {
                 header("User-Agent", c.userAgent ?: NewPipeDownloader.USER_AGENT)
                 visitorId?.let { header("X-Goog-Visitor-Id", it) }
-                if (account != null) {
-                    header("Cookie", account.cookie)
-                    account.authorization(origin)?.let { header("Authorization", it) }
-                    header("X-Goog-AuthUser", "0")
-                }
+                account?.sign(this, origin)
             }
             .build()
         val response = client.newCall(request).execute().use { r ->
