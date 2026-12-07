@@ -15,8 +15,8 @@ android {
         applicationId = "com.nimaa.hidara"
         minSdk = 26
         targetSdk = 37
-        versionCode = 12
-        versionName = "0.9.1"
+        versionCode = 13
+        versionName = "0.10.0"
         // Every build is labelled beta until the first full release
         buildConfigField("boolean", "BETA", "true")
         // The account server; a test build can point at a local one: -PcloudBase=http://10.0.2.2:8787

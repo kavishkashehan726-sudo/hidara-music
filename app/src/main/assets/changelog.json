@@ -1,5 +1,81 @@
 [
   {
+    "version": "0.10.0",
+    "date": "2026-12-07",
+    "items": [
+      {
+        "kind": "new",
+        "title": "Your Spotify, live",
+        "text": "Settings › Connect Spotify. Sign in on Spotify's own page and your Liked Songs and every playlist show up in Library › Your Spotify, as they are on Spotify right now, ready to bring in with one tap. Songs with a Spotify Canvas loop it behind the cover. The music itself still plays from YouTube Music. Only Spotify's sign-in is kept, sealed on this phone."
+      },
+      {
+        "kind": "new",
+        "title": "Pick up where your PC left off",
+        "text": "Signed in to your hidara account, Home offers the song your PC was playing, at the same spot: tap Continue and it carries on here."
+      },
+      {
+        "kind": "new",
+        "title": "Crossfade and AutoMix",
+        "text": "Settings › Playback › Fade between songs now also has Crossfade, where the next song comes in over the end of this one, and AutoMix, which starts the next song as the outro fades, lands it on the beat and keeps albums seamless."
+      },
+      {
+        "kind": "new",
+        "title": "Best part",
+        "text": "A dot on the seek bar marks the moment people replay most, and a Best part button takes you straight there."
+      },
+      {
+        "kind": "new",
+        "title": "Lyrics in your language",
+        "text": "Translation under each line, in 13 languages, and romanisation for Japanese, Korean, Chinese, Hindi, Russian and more. Pick up to four lines and share them as a card."
+      },
+      {
+        "kind": "new",
+        "title": "Hi-res, and what you're really hearing",
+        "text": "Settings › Hi-res output plays your 24-bit FLAC, ALAC and WAV files at full resolution, also to a USB DAC. Now Playing shows the real format, like FLAC · 24-bit · 96 kHz. A new Spatial effect widens the sound around you, and on Android 13 and later it follows your head with earbuds that support it."
+      },
+      {
+        "kind": "new",
+        "title": "Liked songs, downloaded by themselves",
+        "text": "Settings › Storage › Download liked songs. Everything you like is saved for offline on Wi-Fi, while the battery and storage are fine. Unlike a song and its download goes too."
+      },
+      {
+        "kind": "new",
+        "title": "Choose your YouTube Music profile",
+        "text": "If your Google account has more than one channel or a brand account, pick which one hidara uses, when you sign in or later in Settings › Profile."
+      },
+      {
+        "kind": "new",
+        "title": "Scrobbling",
+        "text": "Send what you play to Last.fm or ListenBrainz, from Settings. Plays made offline are kept and sent when you're back."
+      },
+      {
+        "kind": "new",
+        "title": "A home-screen player, and more on the lock screen",
+        "text": "A widget with the cover and play controls, which starts your last queue even with the app closed. The notification and lock screen gain like and shuffle buttons, and headphone and car buttons now reach a closed app."
+      },
+      {
+        "kind": "better",
+        "title": "Steadier on weak connections",
+        "text": "Songs stream in smaller pieces that pick up again after a drop, the next one to three songs are buffered ahead depending on your connection, and playback works on VPNs and tunnels."
+      },
+      {
+        "kind": "better",
+        "title": "Wrapped across your devices",
+        "text": "A song heard on your phone and synced from your PC counts once, and Wrapped shows how much you listened on each."
+      },
+      {
+        "kind": "better",
+        "title": "Privacy and terms",
+        "text": "Settings › About now links the privacy policy, the terms and a contact address."
+      },
+      {
+        "kind": "fixed",
+        "title": "Small fixes",
+        "text": "No crash when the last song in the queue plays. Covers fall back to another source when one fails, bios keep their line breaks, and going back can be interrupted."
+      }
+    ]
+  },
+  {
     "version": "0.9.1",
     "date": "2026-12-05",
     "items": [

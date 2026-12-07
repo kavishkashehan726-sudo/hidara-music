@@ -51,7 +51,7 @@ class SpotifyAccount(private val context: Context, http: OkHttpClient) {
     private val box = KeystoreBox("hidara_spotify")
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val lock = Mutex()
-    private val templates = HashMap<String, Pair<SpotifyCall, Long>>()
+    private val templates = java.util.concurrent.ConcurrentHashMap<String, Pair<SpotifyCall, Long>>()
     private val canvases = LruCache<String, String>(120)
 
     private val _linked = MutableStateFlow(prefs.contains(COOKIE))
@@ -87,7 +87,7 @@ class SpotifyAccount(private val context: Context, http: OkHttpClient) {
 
     fun unlink() {
         prefs.edit().clear().commit()
-        synchronized(templates) { templates.clear() }
+        templates.clear()
         canvases.evictAll()
         _linked.value = false
         _me.value = null
