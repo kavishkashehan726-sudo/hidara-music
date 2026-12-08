@@ -241,6 +241,18 @@ class StreamResolver(
     }
 
     /**
+     * The phone's connection changed: a VPN turned on or off, or another network. Besides [reset],
+     * YouTube addresses found on the old connection are dropped, since YouTube ties each one to the
+     * IP that asked for it and would refuse it from the new one. The song playing right now keeps
+     * its address (the player asks for a fresh one if it's refused); JioSaavn's aren't tied to an IP.
+     */
+    fun connectionChanged() {
+        reset()
+        val now = System.currentTimeMillis()
+        cache.entries.removeIf { (_, held) -> held.stream.via != "jiosaavn" && now - held.playedAt > PLAYING_MS }
+    }
+
+    /**
      * Gets what the first song needs before one is pressed: the visitor id, and on Wi-Fi or another
      * unmetered link YouTube's player code too (it's kept on disk, so this is usually free). Blocking.
      */
@@ -318,10 +330,13 @@ class StreamResolver(
 
     suspend fun resolve(videoId: String): ResolvedStream = withContext(Dispatchers.IO) { resolveBlocking(videoId) }
 
-    /** JioSaavn: search by title+artist, return 320 kbps AAC when found. */
-    private fun tryJioSaavn(videoId: String): ResolvedStream? = runCatching {
+    /**
+     * JioSaavn: search by title+artist, and return its AAC stream when found: 320 kbps for High,
+     * and no more than [quality] allows otherwise. On a VPN its answers are given longer to arrive.
+     */
+    private fun tryJioSaavn(videoId: String, quality: StreamQuality): ResolvedStream? = runCatching {
         val (title, artist) = songInfo(videoId) ?: return null
-        val stream = JioSaavnService.resolve(title, artist) ?: return null
+        val stream = JioSaavnService.resolve(title, artist, maxKbps = quality.maxKbps, patient = onVpn()) ?: return null
         val resolved = ResolvedStream(
             videoId = videoId,
             url = stream.url,
@@ -371,10 +386,17 @@ class StreamResolver(
         }
         // JioSaavn first for High quality: 320 kbps AAC without any premium
         if (quality.useJioSaavn) {
-            tryJioSaavn(videoId)?.let { return it }
+            tryJioSaavn(videoId, quality)?.let { return it }
         }
+        // YouTube's bot check walls off many VPN and datacenter addresses. JioSaavn doesn't, so when
+        // YouTube refuses, the song comes from there instead, whatever the quality setting, and
+        // the person only sees the bot check if JioSaavn doesn't have the song either.
+        val fallBack: () -> ResolvedStream? = { if (quality.useJioSaavn) null else tryJioSaavn(videoId, quality) }
         val signedIn = auth() != null
-        if (System.currentTimeMillis() - allFailedAt < FAIL_FAST_MS) throw BotCheckException(signedIn, onVpn())
+        if (System.currentTimeMillis() - allFailedAt < FAIL_FAST_MS) {
+            fallBack()?.let { return it }
+            throw BotCheckException(signedIn, onVpn())
+        }
         var botCheck = false
         var last: Exception? = null
         // After a full miss, once more with a brand-new visitor id: YouTube often lets a fresh one through
@@ -409,6 +431,7 @@ class StreamResolver(
         }
         if (botCheck) {
             allFailedAt = System.currentTimeMillis()
+            fallBack()?.let { return it }
             throw BotCheckException(signedIn, onVpn())
         }
         throw StreamUnavailableException("Couldn't get this song from YouTube: ${last?.message}", last)
@@ -619,6 +642,8 @@ class StreamResolver(
     companion object {
         private const val MARGIN_MS = 10 * 60_000L
         private const val PIN_MS = 15 * 60_000L
+        /** A song the player read from this recently is taken to be the one playing. */
+        private const val PLAYING_MS = 60_000L
         private const val STICKY_MS = 30 * 60_000L
         private const val FAIL_FAST_MS = 5 * 60_000L
         private const val VISITOR_TTL_MS = 6 * 3600_000L

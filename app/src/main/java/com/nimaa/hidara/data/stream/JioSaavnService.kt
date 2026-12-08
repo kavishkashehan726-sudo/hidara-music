@@ -52,7 +52,11 @@ internal data class SaavnSearchResponse(val results: List<SaavnSongItem> = empty
 
 data class SaavnStream(val url: String, val kbps: Int?)
 
-internal fun selectBestSaavnStream(decryptedUrl: String, supports320: Boolean): SaavnStream? {
+/**
+ * The rendition to stream: the best JioSaavn has (320 kbps when the song offers it), or the best
+ * at or under [maxKbps] when that's lower, though never under 96 kbps, the least that sounds right.
+ */
+internal fun selectBestSaavnStream(decryptedUrl: String, supports320: Boolean, maxKbps: Int = Int.MAX_VALUE): SaavnStream? {
     if (decryptedUrl.isBlank()) return null
     val rendition = Regex(
         "_(48|96|160|320)\\.(mp4|aac|mp3)(?=[?#]|$)",
@@ -61,12 +65,15 @@ internal fun selectBestSaavnStream(decryptedUrl: String, supports320: Boolean): 
         ?: return SaavnStream(decryptedUrl, null)
 
     val offered = rendition.groupValues[1].toInt()
-    if (!supports320) return SaavnStream(decryptedUrl, offered)
+    val best = if (supports320) maxOf(offered, 320) else offered
+    val target = listOf(320, 160, 96).filter { it <= best }.firstOrNull { it <= maxKbps }
+        ?: minOf(best, 96)
+    if (target == offered) return SaavnStream(decryptedUrl, offered)
 
     val extension = rendition.groupValues[2]
     return SaavnStream(
-        decryptedUrl.replaceRange(rendition.range, "_320.$extension"),
-        320,
+        decryptedUrl.replaceRange(rendition.range, "_$target.$extension"),
+        target,
     )
 }
 
@@ -128,14 +135,26 @@ object JioSaavnService {
         }
     }
 
-    private fun bestStream(encryptedUrl: String, supports320: Boolean): SaavnStream? {
-        val decryptedUrl = decryptUrl(encryptedUrl)
-        return selectBestSaavnStream(decryptedUrl, supports320)
+    /**
+     * Over a VPN, answers take a detour and can come from far away: the same requests are given
+     * longer before they count as failed, so a slow tunnel isn't taken for JioSaavn not having the song.
+     */
+    private val patientClient by lazy {
+        client.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(20, TimeUnit.SECONDS)
+            .build()
     }
 
-    private fun searchSongs(query: String): List<SaavnSongItem> = runCatching {
+    private fun bestStream(encryptedUrl: String, supports320: Boolean, maxKbps: Int): SaavnStream? {
+        val decryptedUrl = decryptUrl(encryptedUrl)
+        return selectBestSaavnStream(decryptedUrl, supports320, maxKbps)
+    }
+
+    private fun searchSongs(query: String, http: OkHttpClient): List<SaavnSongItem> = runCatching {
         val request = saavnRequest("search.getResults", mapOf("q" to query, "p" to "1", "n" to "10"))
-        client.newCall(request).execute().use { response ->
+        http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 Log.w(TAG, "Saavn search failed: HTTP ${response.code}")
                 return@runCatching emptyList()
@@ -148,9 +167,9 @@ object JioSaavnService {
         emptyList()
     }
 
-    private fun getStreamUrl(saavnSongId: String): SaavnStream? = runCatching {
+    private fun getStreamUrl(saavnSongId: String, maxKbps: Int, http: OkHttpClient): SaavnStream? = runCatching {
         val request = saavnRequest("song.getDetails", mapOf("pids" to saavnSongId))
-        client.newCall(request).execute().use { response ->
+        http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 Log.w(TAG, "Saavn getDetails failed: HTTP ${response.code}")
                 return@runCatching null
@@ -164,21 +183,23 @@ object JioSaavnService {
                     return@runCatching null
                 }
             val rawSong: SaavnSongItem = json.decodeFromJsonElement(songElement)
-            bestStream(rawSong.moreInfo.encryptedMediaUrl, rawSong.moreInfo.supports320)
+            bestStream(rawSong.moreInfo.encryptedMediaUrl, rawSong.moreInfo.supports320, maxKbps)
         }
     }.onFailure { Log.w(TAG, "Saavn getDetails error: ${it.message}") }.getOrNull()
 
     /**
-     * Search JioSaavn for a song by title and artist, then return a stream URL.
+     * Search JioSaavn for a song by title and artist, then return a stream URL of at most [maxKbps]
+     * (see [selectBestSaavnStream]). [patient]: the connection is a VPN, so wait longer for answers.
      * Blocking; call off the main thread.
      */
-    fun resolve(title: String, artist: String): SaavnStream? {
+    fun resolve(title: String, artist: String, maxKbps: Int = Int.MAX_VALUE, patient: Boolean = false): SaavnStream? {
         val query = "$title $artist".trim()
         if (query.isBlank()) return null
-        val results = searchSongs(query)
+        val http = if (patient) patientClient else client
+        val results = searchSongs(query, http)
         if (results.isEmpty()) return null
         for (song in results) {
-            val stream = getStreamUrl(song.id) ?: continue
+            val stream = getStreamUrl(song.id, maxKbps, http) ?: continue
             if (stream.kbps != null && stream.kbps < MIN_USABLE_KBPS) continue
             return stream
         }
