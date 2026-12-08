@@ -40,6 +40,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /** Someone on hidara, as anyone may see them: never an email. */
@@ -454,11 +455,26 @@ class Social(
     /** Fetches what's new in a chat since this phone last saw it (or the latest page). True when older messages may be on the server. */
     suspend fun loadLatest(conv: String): Boolean {
         val owner = me ?: return false
-        val after = chat.latest(owner, conv)
-        val path = pathOf(conv) + (if (after != null) "?after=$after" else "")
-        val r = call("GET", path)
-        storeAll(r["messages"].array())
-        return if (after == null) (r["more"] as? JsonPrimitive)?.booleanOrNull == true else chat.count(owner, conv) >= 50
+        val newest = chat.latest(owner, conv)
+        // Always the newest page: messages that came in live before the chat was opened
+        // must not stand in for the history before them
+        val r = call("GET", pathOf(conv))
+        val page = r["messages"].array()
+        storeAll(page)
+        val more = (r["more"] as? JsonPrimitive)?.booleanOrNull == true
+        // Away for more than a page: fill the gap between this phone's newest and that page
+        val pageOldest = (page.firstOrNull() as? JsonObject)?.get("at")?.let { (it as? JsonPrimitive)?.longOrNull }
+        if (newest != null && more && pageOldest != null && pageOldest > newest) {
+            var cursor: Long = newest
+            repeat(20) {
+                val gap = call("GET", pathOf(conv) + "?after=$cursor")["messages"].array()
+                storeAll(gap)
+                val last = (gap.lastOrNull() as? JsonObject)?.get("at")?.let { (it as? JsonPrimitive)?.longOrNull }
+                if (last == null || last >= pageOldest) return more
+                cursor = last
+            }
+        }
+        return more
     }
 
     /** Fetches the page before the oldest message here; false when there's no more on the server. */
