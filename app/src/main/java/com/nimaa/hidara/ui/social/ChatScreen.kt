@@ -160,7 +160,8 @@ private fun ChatView(
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
     val me = graph.cloud.profile.collectAsState().value?.id
-    val all by social.messages(conv).collectAsState(emptyList())
+    val stream = remember(conv) { social.messages(conv) }
+    val all by stream.collectAsState(emptyList())
     val friends by social.friends.collectAsState()
     val blocked = friends?.blocked.orEmpty().map { it.id }.toSet()
     val messages = all.filter { it.from.id !in blocked }
