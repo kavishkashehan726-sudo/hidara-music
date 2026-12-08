@@ -732,6 +732,11 @@
     <string name="soc_typing_two">%1$s and %2$s are typing…</string>
     <string name="soc_typing_many">Several people are typing…</string>
     <string name="soc_community_info">Community info</string>
+    <string name="soc_reply">Reply</string>
+    <string name="soc_reply_cancel">Cancel reply</string>
+    <string name="soc_replying_to">Replying to %1$s</string>
+    <string name="soc_replying_to_you">Replying to yourself</string>
+    <string name="soc_you">You</string>
     <string name="soc_sending">Sending…</string>
     <string name="soc_failed_retry">Not sent. Tap to try again.</string>
     <string name="soc_unsend">Unsend</string>

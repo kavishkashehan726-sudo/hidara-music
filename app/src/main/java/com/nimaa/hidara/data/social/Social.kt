@@ -103,6 +103,17 @@ data class PublicProfile(
 )
 
 /** One message of a chat, ready to show. */
+/** The message a reply answers, as quoted in it. */
+data class Quote(val id: String, val fromId: String, val fromName: String, val body: String) {
+    companion object {
+        /** A short copy of a message, to reply to it. */
+        fun of(m: ChatMessage): Quote {
+            val body = m.body.ifEmpty { m.song?.let { "♫ " + it.title } ?: "" }
+            return Quote(m.id, m.from.id, m.from.name, if (body.length > 160) body.take(159) + "…" else body)
+        }
+    }
+}
+
 data class ChatMessage(
     val id: String,
     val conv: String,
@@ -114,6 +125,7 @@ data class ChatMessage(
     val at: Long,
     val state: Int,
     val error: String?,
+    val reply: Quote? = null,
 ) {
     val pending: Boolean get() = state == ChatEntity.SENDING
     val failed: Boolean get() = state == ChatEntity.FAILED
@@ -434,7 +446,7 @@ class Social(
     }
 
     /** Sends a message (text, a song, or both) to a friend ("dm:…") or a channel ("ch:…"). */
-    suspend fun send(conv: String, body: String, song: Song? = null) {
+    suspend fun send(conv: String, body: String, song: Song? = null, replyTo: Quote? = null) {
         val owner = cloud.profile.value ?: return
         val cid = UUID.randomUUID().toString().replace("-", "").take(16)
         val now = System.currentTimeMillis()
@@ -450,6 +462,7 @@ class Social(
                     senderHandle = owner.handle, senderAv = owner.avatarVersion, senderBadge = owner.badge,
                     kind = if (song != null) "song" else "text", body = text, song = song?.let { songJson(it).toString() },
                     meta = meta?.toString(), at = now, state = ChatEntity.SENDING,
+                    reply = replyTo?.let { quoteJson(it).toString() },
                 ),
             ),
         )
@@ -464,6 +477,7 @@ class Social(
             if (text.isNotEmpty()) put("body", text)
             song?.let { put("song", songJson(it)) }
             meta?.let { put("meta", it) }
+            replyTo?.let { put("replyTo", it.id) }
             put("cid", cid)
         }
         if (!live.send(message)) chat.fail(owner.id, LOCAL + cid, context.getString(com.nimaa.hidara.R.string.soc_not_connected))
@@ -473,7 +487,7 @@ class Social(
     suspend fun retry(message: ChatMessage) {
         val owner = me ?: return
         chat.delete(owner, message.id)
-        send(message.conv, message.body, message.song)
+        send(message.conv, message.body, message.song, message.reply)
     }
 
     suspend fun discard(message: ChatMessage) {
@@ -556,6 +570,7 @@ class Social(
                         put("id", m.id); put("conv", m.conv); put("at", m.at); put("kind", m.kind); put("body", m.body)
                         put("from", buildJsonObject { put("id", m.senderId); put("name", m.senderName); m.senderHandle?.let { put("handle", it) } })
                         m.song?.let { put("song", runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) }.getOrNull() ?: JsonPrimitive(it)) }
+                        m.reply?.let { r -> runCatching { kotlinx.serialization.json.Json.parseToJsonElement(r) }.getOrNull()?.let { put("reply", it) } }
                     })
                 }
             })
@@ -597,6 +612,7 @@ class Social(
                 senderId = from.text("id").orEmpty(), senderName = from.text("name").orEmpty(), senderHandle = from.text("handle"),
                 senderAv = 0, senderBadge = null, kind = m.text("kind") ?: "text", body = m.text("body").orEmpty(),
                 song = (m["song"] as? JsonObject)?.toString(), meta = null, at = m.long("at") ?: 0,
+                reply = (m["reply"] as? JsonObject)?.toString(),
             )
         }.filter { it.conv.startsWith("ch:") || it.conv.split(":").contains(owner) }
         if (entities.isNotEmpty()) chat.upsert(entities)
@@ -695,6 +711,7 @@ class Social(
             song = (m["song"] as? JsonObject)?.toString(),
             meta = (m["meta"] as? JsonObject)?.toString(),
             at = m.long("at") ?: System.currentTimeMillis(),
+            reply = (m["reply"] as? JsonObject)?.toString(),
         )
     }
 
@@ -709,7 +726,20 @@ class Social(
         at = e.at,
         state = e.state,
         error = e.error,
+        reply = e.reply?.let { quoteOf(it) },
     )
+
+    private fun quoteJson(q: Quote): JsonObject = buildJsonObject {
+        put("id", q.id)
+        put("from", buildJsonObject { put("id", q.fromId); put("name", q.fromName) })
+        put("body", q.body)
+    }
+
+    private fun quoteOf(json: String): Quote? = runCatching {
+        val o = kotlinx.serialization.json.Json.parseToJsonElement(json) as JsonObject
+        val from = o["from"] as? JsonObject
+        Quote(o.text("id") ?: return null, from?.text("id").orEmpty(), from?.text("name") ?: "Someone", o.text("body").orEmpty())
+    }.getOrNull()
 
     companion object {
         const val LOCAL = "local:"

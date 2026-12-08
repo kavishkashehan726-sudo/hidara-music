@@ -1,6 +1,26 @@
 package com.nimaa.hidara.ui.social
 
 import android.text.format.DateUtils
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
+import com.nimaa.hidara.data.social.Quote
+import kotlin.math.roundToInt
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -166,6 +186,7 @@ fun ChannelScreen(channelId: String) {
             onReadOnlyClick = if (community?.member == false) ({ scope.launch { runCatching { social.joinCommunity() } } }) else null,
             hint = if (current == "bug-reports") stringResource(R.string.soc_chat_bug_hint) else null,
             onTyping = if (member && channel?.readOnly != true) ({ social.typingIn(current) }) else null,
+            typingNames = typists.map { it.name },
             actions = {
                 if (member) HeaderIcon(R.drawable.ph_users_three, stringResource(R.string.soc_members)) { nav.members() }
                 HeaderIcon(R.drawable.ph_info, stringResource(R.string.soc_community_info)) { nav.communityInfo() }
@@ -236,6 +257,8 @@ private fun ChatView(
     subtitleAccent: Boolean = false,
     actions: @Composable () -> Unit = {},
     strip: (@Composable () -> Unit)? = null,
+    /** Who's typing, shown as a bubble at the foot of a channel */
+    typingNames: List<String> = emptyList(),
 ) {
     val graph = LocalContext.current.graph
     val social = graph.social
@@ -267,6 +290,14 @@ private fun ChatView(
     }
     var notice by remember { mutableStateOf(!social.chatNoticeSeen) }
     var reporting by remember { mutableStateOf<ChatMessage?>(null) }
+    var replying by remember { mutableStateOf<Quote?>(null) }
+    var flash by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(flash) {
+        if (flash != null) {
+            delay(1_400)
+            flash = null
+        }
+    }
     val listState = rememberLazyListState()
     val nothingPlaying = stringResource(R.string.soc_nothing_playing)
     var lastTyping by remember { mutableLongStateOf(0L) }
@@ -274,9 +305,32 @@ private fun ChatView(
     LaunchedEffect(conv) {
         more = runCatching { social.loadLatest(conv) }.getOrDefault(false)
     }
-    LaunchedEffect(messages.size) {
-        social.markRead(conv)
-        if (listState.firstVisibleItemIndex <= 2) listState.animateScrollToItem(0)
+    LaunchedEffect(messages.size) { social.markRead(conv) }
+
+    // What the list shows, newest first (the list grows up from the composer)
+    val rows = remember(messages, typingNames, more) {
+        buildList {
+            if (typingNames.isNotEmpty()) add(Row.Typing(typingNames))
+            val reversed = messages.asReversed()
+            if (reversed.isEmpty()) add(Row.Empty)
+            reversed.forEachIndexed { i, m ->
+                val older = reversed.getOrNull(i + 1)
+                val grouped = older != null && older.from.id == m.from.id && m.at - older.at < 5 * 60_000 && sameDay(older.at, m.at)
+                add(Row.Msg(m, grouped))
+                if (older == null || !sameDay(older.at, m.at)) add(Row.Day(m.id, m.at))
+            }
+            if (reversed.isNotEmpty() && more) add(Row.Older)
+        }
+    }
+
+    // Something new at the foot (a message, someone typing): the list keeps its place by key, so
+    // it would land out of sight; follow it down when the person was already at the foot
+    val newestKey = rows.firstOrNull()?.key
+    var seenNewest by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(newestKey) {
+        val added = seenNewest?.let { k -> rows.indexOfFirst { it.key == k } } ?: 0
+        if (seenNewest == null || (added >= 0 && listState.firstVisibleItemIndex <= added + 1)) listState.animateScrollToItem(0)
+        seenNewest = newestKey
     }
 
     val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
@@ -323,35 +377,39 @@ private fun ChatView(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            val reversed = messages.asReversed()
-            if (reversed.isEmpty()) {
-                item {
-                    Text(
+            items(rows, key = { it.key }) { row ->
+                when (row) {
+                    is Row.Typing -> TypingBubble(row.names)
+                    is Row.Empty -> Text(
                         stringResource(if (channel) R.string.soc_empty_channel else R.string.soc_empty_chat),
                         style = MaterialTheme.typography.bodyMedium, color = hidara.fg2,
                         modifier = Modifier.fillMaxWidth().padding(32.dp),
                     )
-                }
-            }
-            reversed.forEachIndexed { i, m ->
-                val older = reversed.getOrNull(i + 1)
-                val grouped = older != null && older.from.id == m.from.id && m.at - older.at < 5 * 60_000 && sameDay(older.at, m.at)
-                item(key = m.id) {
-                    Bubble(
-                        m, mine = m.from.id == me, showName = channel && !grouped && m.from.id != me, grouped = grouped,
-                        onReport = { reporting = m },
-                    )
-                }
-                if (older == null || !sameDay(older.at, m.at)) item(key = "day-" + m.id) { DayLabel(m.at) }
-            }
-            if (reversed.isNotEmpty() && more) {
-                item(key = "older") {
-                    Text(
+                    is Row.Day -> DayLabel(row.at)
+                    is Row.Older -> Text(
                         stringResource(R.string.soc_load_older), style = MaterialTheme.typography.labelLarge, color = hidara.accent,
                         modifier = Modifier.fillMaxWidth().padding(12.dp).bounceClick(scale = 0.97f) {
                             scope.launch { more = runCatching { social.loadOlder(conv) }.getOrDefault(false) }
                         },
                     )
+                    is Row.Msg -> {
+                        val m = row.m
+                        Bubble(
+                            m, mine = m.from.id == me, showName = channel && !row.grouped && m.from.id != me, grouped = row.grouped,
+                            me = me,
+                            flashing = flash == m.id,
+                            canReply = !readOnly && !m.pending && !m.failed && !m.id.startsWith(Social.LOCAL),
+                            onReply = { replying = Quote.of(m) },
+                            onQuote = { id ->
+                                val at = rows.indexOfFirst { it is Row.Msg && it.m.id == id }
+                                if (at >= 0) {
+                                    flash = id
+                                    scope.launch { listState.animateScrollToItem(at, -200) }
+                                }
+                            },
+                            onReport = { reporting = m },
+                        )
+                    }
                 }
             }
         }
@@ -359,6 +417,8 @@ private fun ChatView(
         Column(Modifier.fillMaxWidth().background(hidara.bg0).padding(bottom = bottom)) {
             refused?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = hidara.danger, modifier = Modifier.padding(horizontal = PageGutter, vertical = 4.dp)) }
             hint?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = hidara.fg2, modifier = Modifier.padding(horizontal = PageGutter, vertical = 4.dp)) }
+            val quoting = replying
+            if (quoting != null && !readOnly) ReplyBar(quoting, mine = quoting.fromId == me) { replying = null }
             if (readOnly) {
                 Box(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(22.dp)).background(hidara.bg1)
@@ -373,7 +433,11 @@ private fun ChatView(
                         modifier = Modifier.size(46.dp).clip(CircleShape).bounceClick {
                             val song = playing?.takeIf { !it.isLocalFile }
                             if (song == null) scope.launch { toast.showSnackbar(nothingPlaying) }
-                            else scope.launch { social.send(conv, text, song); text = "" }
+                            else {
+                                val quote = replying
+                                replying = null
+                                scope.launch { social.send(conv, text, song, quote); text = "" }
+                            }
                         }.padding(11.dp),
                     )
                     TextField(
@@ -402,9 +466,11 @@ private fun ChatView(
                         modifier = Modifier.padding(start = 6.dp).size(46.dp).clip(CircleShape).background(if (canSend) hidara.accent else hidara.bg1)
                             .bounceClick(enabled = canSend) {
                                 val body = text
+                                val quote = replying
                                 text = ""
                                 refused = null
-                                scope.launch { social.send(conv, body) }
+                                replying = null
+                                scope.launch { social.send(conv, body, replyTo = quote) }
                             }.padding(12.dp),
                     )
                 }
@@ -429,9 +495,31 @@ private fun ChatView(
     reporting?.let { m -> ReportDialog(m.from, m.id) { reporting = null } }
 }
 
+/** One line of the chat list. */
+private sealed class Row(val key: String) {
+    class Typing(val names: List<String>) : Row("typing")
+    data object Empty : Row("empty")
+    class Msg(val m: ChatMessage, val grouped: Boolean) : Row(m.id)
+    class Day(id: String, val at: Long) : Row("day-$id")
+    data object Older : Row("older")
+}
+
+private val SWIPE_REPLY = 64.dp
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(m: ChatMessage, mine: Boolean, showName: Boolean, grouped: Boolean, onReport: () -> Unit) {
+private fun Bubble(
+    m: ChatMessage,
+    mine: Boolean,
+    showName: Boolean,
+    grouped: Boolean,
+    me: String?,
+    flashing: Boolean,
+    canReply: Boolean,
+    onReply: () -> Unit,
+    onQuote: (String) -> Unit,
+    onReport: () -> Unit,
+) {
     val graph = LocalContext.current.graph
     val nav = LocalNav.current
     val toast = LocalToast.current
@@ -439,8 +527,47 @@ private fun Bubble(m: ChatMessage, mine: Boolean, showName: Boolean, grouped: Bo
     val clipboard = LocalClipboardManager.current
     var menu by remember { mutableStateOf(false) }
     val copied = stringResource(R.string.soc_copied)
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val limit = with(density) { SWIPE_REPLY.toPx() }
+    // Swipe right to reply, like the other chat apps: the bubble follows the finger, a reply arrow shows
+    val drag = remember { Animatable(0f) }
+    var armed by remember { mutableStateOf(false) }
+    val highlight by animateColorAsState(if (flashing) hidara.accent.copy(alpha = 0.18f) else Color.Transparent, tween(400), label = "flash")
+    Box(
+        Modifier.fillMaxWidth().background(highlight, RoundedCornerShape(14.dp)).then(
+            if (!canReply) Modifier else Modifier.pointerInput(m.id) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (armed) onReply()
+                        armed = false
+                        scope.launch { drag.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 500f)) }
+                    },
+                    onDragCancel = {
+                        armed = false
+                        scope.launch { drag.animateTo(0f) }
+                    },
+                ) { change, dx ->
+                    val next = (drag.value + dx * (if (drag.value > limit) 0.35f else 1f)).coerceIn(0f, limit * 1.5f)
+                    if (next > 0f) change.consume()
+                    scope.launch { drag.snapTo(next) }
+                    val ready = next >= limit
+                    if (ready && !armed) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    armed = ready
+                }
+            },
+        ),
+    ) {
+    if (drag.value > 4f) {
+        Icon(
+            painterResource(R.drawable.ph_arrow_bend_up_left), stringResource(R.string.soc_reply), tint = hidara.fg1,
+            modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp).size(28.dp)
+                .graphicsLayer { alpha = (drag.value / limit).coerceIn(0f, 1f); val k = 0.6f + 0.4f * (drag.value / limit).coerceIn(0f, 1f); scaleX = k; scaleY = k }
+                .clip(CircleShape).background(hidara.bg2).padding(5.dp),
+        )
+    }
     Row(
-        Modifier.fillMaxWidth().padding(top = if (grouped) 2.dp else 8.dp),
+        Modifier.fillMaxWidth().offset { IntOffset(drag.value.roundToInt(), 0) }.padding(top = if (grouped) 2.dp else 8.dp),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -468,6 +595,7 @@ private fun Bubble(m: ChatMessage, mine: Boolean, showName: Boolean, grouped: Bo
                         )
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
+                    m.reply?.let { q -> QuoteBlock(q, inMine = mine, me = me) { onQuote(q.id) } }
                     m.song?.let { song ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = if (m.body.isNotEmpty()) 6.dp else 0.dp)) {
                             Cover(song.thumbnail, Modifier.size(48.dp), RoundedCornerShape(8.dp))
@@ -490,6 +618,10 @@ private fun Bubble(m: ChatMessage, mine: Boolean, showName: Boolean, grouped: Bo
                     }
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = hidara.bg2) {
+                    if (canReply) DropdownMenuItem(text = { Text(stringResource(R.string.soc_reply)) }, onClick = {
+                        menu = false
+                        onReply()
+                    })
                     if (m.body.isNotEmpty()) DropdownMenuItem(text = { Text(stringResource(R.string.soc_copy)) }, onClick = {
                         menu = false
                         clipboard.setText(AnnotatedString(m.body))
@@ -528,6 +660,7 @@ private fun Bubble(m: ChatMessage, mine: Boolean, showName: Boolean, grouped: Bo
             }
         }
     }
+    }
 }
 
 @Composable
@@ -548,4 +681,70 @@ private fun DayLabel(at: Long) {
 private fun sameDay(a: Long, b: Long): Boolean {
     val zone = ZoneId.systemDefault()
     return Instant.ofEpochMilli(a).atZone(zone).toLocalDate() == Instant.ofEpochMilli(b).atZone(zone).toLocalDate()
+}
+
+/** The message a reply answers, inside the reply's bubble; tap to jump to it. */
+@Composable
+private fun QuoteBlock(q: Quote, inMine: Boolean, me: String?, onClick: () -> Unit) {
+    val name = if (q.fromId == me) stringResource(R.string.soc_you) else q.fromName
+    Row(
+        Modifier.padding(bottom = 6.dp).widthIn(min = 120.dp).height(IntrinsicSize.Min).clip(RoundedCornerShape(10.dp))
+            .background(if (inMine) Color.Black.copy(alpha = 0.18f) else hidara.bg2)
+            .bounceClick(scale = 0.98f, onClick = onClick),
+    ) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(if (inMine) Color.White else hidara.accent))
+        Column(Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+            Text(name, style = MaterialTheme.typography.labelMedium, color = if (inMine) Color.White else hidara.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(q.body.ifBlank { "\u2026" }, style = MaterialTheme.typography.bodySmall, color = if (inMine) Color.White.copy(alpha = 0.85f) else hidara.fg1, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Over the box while replying: who and what, and a way out. */
+@Composable
+private fun ReplyBar(q: Quote, mine: Boolean, onCancel: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 6.dp).height(IntrinsicSize.Min).clip(RoundedCornerShape(12.dp)).background(hidara.bg1),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(hidara.accent))
+        Icon(painterResource(R.drawable.ph_arrow_bend_up_left), null, tint = hidara.accent, modifier = Modifier.padding(start = 10.dp).size(18.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(
+                if (mine) stringResource(R.string.soc_replying_to_you) else stringResource(R.string.soc_replying_to, q.fromName),
+                style = MaterialTheme.typography.labelMedium, color = hidara.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(q.body, style = MaterialTheme.typography.bodySmall, color = hidara.fg1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(
+            painterResource(R.drawable.ph_x), stringResource(R.string.soc_reply_cancel), tint = hidara.fg2,
+            modifier = Modifier.size(40.dp).clip(CircleShape).bounceClick(onClick = onCancel).padding(11.dp),
+        )
+    }
+}
+
+/** "Maya is typing", as a bubble at the foot of a channel, its dots rising one after another. */
+@Composable
+private fun TypingBubble(names: List<String>) {
+    val pulse = rememberInfiniteTransition(label = "typing")
+    val phase by pulse.animateFloat(0f, 3f, infiniteRepeatable(tween(1_200, easing = LinearEasing)), label = "dots")
+    val line = when (names.size) {
+        1 -> stringResource(R.string.soc_typing_one, names[0])
+        2 -> stringResource(R.string.soc_typing_two, names[0], names[1])
+        else -> stringResource(R.string.soc_typing_many)
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.clip(RoundedCornerShape(18.dp)).background(hidara.bg1).padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            repeat(3) { i ->
+                val t = ((phase - i * 0.35f) % 3f + 3f) % 3f
+                val lift = if (t < 1f) kotlin.math.sin(t * Math.PI).toFloat() else 0f
+                Box(Modifier.size(7.dp).graphicsLayer { translationY = -lift * 5.dp.toPx(); alpha = 0.45f + 0.55f * lift }.clip(CircleShape).background(hidara.fg1))
+            }
+        }
+        HSpace(10.dp)
+        Text(line, style = MaterialTheme.typography.labelMedium, color = hidara.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }

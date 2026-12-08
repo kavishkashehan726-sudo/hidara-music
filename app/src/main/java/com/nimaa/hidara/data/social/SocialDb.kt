@@ -37,6 +37,8 @@ data class ChatEntity(
     val at: Long,
     val state: Int = SENT,
     val error: String? = null,
+    /** The message this one answers, as a short quote ({id, from: {id, name}, kind, body}), or null. */
+    val reply: String? = null,
 ) {
     companion object {
         const val SENT = 0
@@ -116,11 +118,19 @@ interface ChatDao {
     suspend fun clear(owner: String, conv: String)
 }
 
-@Database(entities = [ChatEntity::class, ChatReadEntity::class], version = 1, exportSchema = true)
+@Database(entities = [ChatEntity::class, ChatReadEntity::class], version = 2, exportSchema = true)
 abstract class SocialDb : RoomDatabase() {
     abstract fun chat(): ChatDao
 
     companion object {
-        fun open(context: Context): SocialDb = Room.databaseBuilder(context, SocialDb::class.java, "social.db").build()
+        /** 2: replies quote the message they answer. */
+        private val QUOTES = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE chat ADD COLUMN reply TEXT")
+            }
+        }
+
+        fun open(context: Context): SocialDb =
+            Room.databaseBuilder(context, SocialDb::class.java, "social.db").addMigrations(QUOTES).build()
     }
 }

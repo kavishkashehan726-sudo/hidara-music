@@ -5,8 +5,13 @@
     "items": [
       {
         "kind": "new",
+        "title": "Reply to a message",
+        "text": "Swipe a message to the right to reply to it, or press and hold it and pick Reply. Your reply shows what it answers, and tapping that quote jumps back to it. Works in the community and in private chats."
+      },
+      {
+        "kind": "new",
         "title": "Typing in the community",
-        "text": "See who's typing in a community channel, like “Maya is typing…”, and everyone there sees when you are."
+        "text": "Like a group chat: a typing bubble at the foot of the channel shows who's writing right now, and everyone there sees when you are. Private chats show “typing…” under the name."
       },
       {
         "kind": "better",
