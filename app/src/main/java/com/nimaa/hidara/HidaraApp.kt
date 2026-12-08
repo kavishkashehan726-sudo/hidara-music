@@ -143,6 +143,8 @@ class AppGraph(private val app: Application) {
     val music = YouTubeMusic(innerTube)
     val bestParts = com.nimaa.hidara.data.innertube.BestParts(innerTube)
     val lyricsTranslator = com.nimaa.hidara.data.lyrics.LyricsTranslator(http)
+    /** Proof for YouTube that a real browser is asking, for connections it walls off (VPNs). */
+    private val poTokens by lazy { com.nimaa.hidara.data.stream.potoken.PoTokens(app, resolverHttp) }
     val streams = StreamResolver(
         if (BuildConfig.DEBUG) DebugBotCheck.wrap(app, resolverHttp) else resolverHttp,
         quality = { if (onWifi()) settings.prefs.value.qualityWifi else settings.prefs.value.qualityMobile },
@@ -152,6 +154,7 @@ class AppGraph(private val app: Application) {
         songInfo = { id ->
             kotlinx.coroutines.runBlocking { db.songs().get(id) }?.let { it.title to it.artistNames.replace("\u001F", " ") }
         },
+        poTokens = { id, visitor -> poTokens.forSong(id, visitor) },
     ).also { if (BuildConfig.DEBUG) DebugBotCheck.attach(app, it) }
 
     init {

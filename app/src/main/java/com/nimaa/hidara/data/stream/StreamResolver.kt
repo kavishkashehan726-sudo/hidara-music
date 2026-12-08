@@ -205,6 +205,11 @@ class StreamResolver(
     private val onVpn: () -> Boolean = { false },
     /** Title and artist for a song id, so JioSaavn can be searched. Blocking, called off the main thread. */
     private val songInfo: (String) -> Pair<String, String>? = { null },
+    /**
+     * PO tokens for a song id under a visitor id (see data/stream/potoken), or null when they can't
+     * be made. Blocking, called off the main thread; only asked for once YouTube has shown its bot check.
+     */
+    private val poTokens: (videoId: String, visitor: String) -> com.nimaa.hidara.data.stream.potoken.PoTokens.Tokens? = { _, _ -> null },
 ) {
     /** A stream that was found, the quality it was found for, and when the player last read from it (0: never). */
     private class Held(val stream: ResolvedStream, val quality: StreamQuality, @Volatile var playedAt: Long = 0)
@@ -361,7 +366,7 @@ class StreamResolver(
 
     // The ladder
 
-    enum class Route { NewPipe, Account, VisionOs, AndroidVr, IosProducer, Android, TvSimply, WebMusic }
+    enum class Route { NewPipe, Account, VisionOs, AndroidVr, IosProducer, Android, TvSimply, WebMusic, Attested }
 
     private fun routes(quality: StreamQuality): List<Route> {
         val signedIn = auth() != null
@@ -374,6 +379,9 @@ class StreamResolver(
             add(Route.Android)
             add(Route.TvSimply)
             add(Route.WebMusic)
+            // Last: proves to YouTube that a real browser is asking, which gets past the bot check
+            // that walls off VPNs. Making the proof starts a hidden WebView, so it waits its turn.
+            add(Route.Attested)
         }
         val sticky = winner?.takeIf { System.currentTimeMillis() - winnerAt < STICKY_MS }
         return if (sticky != null) listOf(sticky) + (ladder - sticky) else ladder
@@ -404,6 +412,8 @@ class StreamResolver(
         val tries = routes(quality).map { it to false } + second.map { it to true }
         for ((route, fresh) in tries) {
             if (fresh && !botCheck) break
+            // Only worth its cost once YouTube has asked for proof (or it's what worked last time)
+            if (route == Route.Attested && !botCheck && winner != Route.Attested) continue
             if (fresh && route == second.first()) visitor(fresh = true)
             try {
                 val stream = attempt(route, videoId, quality)
@@ -455,6 +465,11 @@ class StreamResolver(
         Route.Android -> innerTube(ANDROID, videoId, quality, null)
         Route.TvSimply -> innerTube(TV_SIMPLY, videoId, quality, null)
         Route.WebMusic -> innerTube(WEB_MUSIC, videoId, quality, null)
+        Route.Attested -> {
+            val visitorId = visitor() ?: throw StreamUnavailableException("no visitor id for a PO token")
+            val tokens = poTokens(videoId, visitorId) ?: throw StreamUnavailableException("no PO token")
+            innerTube(WEB_MUSIC, videoId, quality, null, visitorId = visitorId, tokens = tokens)
+        }
     }
 
     private fun newPipe(videoId: String, quality: StreamQuality): ResolvedStream {
@@ -523,6 +538,8 @@ class StreamResolver(
         quality: StreamQuality,
         account: YtmAuth?,
         visitorId: String? = if (account == null) visitor() else null,
+        /** PO tokens: the player one goes in the request, the streaming one on the address. */
+        tokens: com.nimaa.hidara.data.stream.potoken.PoTokens.Tokens? = null,
     ): ResolvedStream {
         val sts = if (c.needsPlayerJs) YoutubeJavaScriptPlayerManager.getSignatureTimestamp(videoId) else null
         val body = buildJsonObject {
@@ -541,6 +558,7 @@ class StreamResolver(
             put("videoId", videoId)
             put("contentCheckOk", true)
             put("racyCheckOk", true)
+            tokens?.let { t -> putJsonObject("serviceIntegrityDimensions") { put("poToken", t.player) } }
             if (sts != null) {
                 putJsonObject("playbackContext") {
                     putJsonObject("contentPlaybackContext") {
@@ -584,7 +602,7 @@ class StreamResolver(
         val chosen = pick(audio, quality) { (it["bitrate"]?.jsonPrimitive?.intOrNull ?: 0) / 1000 }
             ?: (data["formats"] as? JsonArray).orEmpty().map { it.jsonObject }.filter(addressed).firstOrNull { it.itag() == 18 }
             ?: throw StreamUnavailableException("${c.name}: no audio")
-        val url = streamUrl(chosen, videoId, c.needsPlayerJs)
+        val url = streamUrl(chosen, videoId, c.needsPlayerJs).let { u -> tokens?.let { "$u&pot=${it.streaming}" } ?: u }
         val duration = (chosen["approxDurationMs"]?.jsonPrimitive?.contentOrNull?.toLongOrNull())
             ?: (response["videoDetails"]?.jsonObject?.get("lengthSeconds")?.jsonPrimitive?.contentOrNull?.toLongOrNull()?.times(1000))
             ?: 0
@@ -596,7 +614,7 @@ class StreamResolver(
             expiresAt = expiry(url),
             durationMs = duration,
             headers = headersFor(url),
-            via = c.name.lowercase() + if (account != null) "+account" else "",
+            via = c.name.lowercase() + (if (account != null) "+account" else "") + (if (tokens != null) "+pot" else ""),
         )
     }
 

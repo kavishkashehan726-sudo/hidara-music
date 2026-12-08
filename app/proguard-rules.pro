@@ -16,3 +16,8 @@
 -dontwarn org.ietf.jgss.**
 -dontwarn com.google.re2j.**
 -dontwarn org.jspecify.annotations.**
+
+# PO tokens: the BotGuard page calls these methods by name
+-keepclassmembers class com.nimaa.hidara.data.stream.potoken.PoTokenWebView {
+    @android.webkit.JavascriptInterface <methods>;
+}
