@@ -314,7 +314,8 @@ private fun FriendsHome() {
                     chats.take(8).forEachIndexed { i, c ->
                         val friend = names[c.conv]?.person ?: Person(c.conv.removePrefix("dm:").split(":").firstOrNull { it != graph.cloud.profile.value?.id }.orEmpty(), c.senderName, null, 0, null)
                         val count = unread[c.conv] ?: 0
-                        val line = (if (c.senderId == graph.cloud.profile.value?.id) "You: " else "") + (if (c.kind == "song") "♫ " else "") + c.body.ifBlank { "♫" }
+                        val voiceLabel = stringResource(R.string.soc_voice_message)
+                        val line = (if (c.senderId == graph.cloud.profile.value?.id) "You: " else "") + (if (c.kind == "song") "♫ " else "") + c.body.ifBlank { if (c.kind == "voice") voiceLabel else "♫" }
                         PersonRow(friend, subtitle = line, online = presence[friend.id]?.online == true, divider = i < minOf(chats.size, 8) - 1, onClick = { nav.chat(friend.id) }) {
                             if (count > 0) {
                                 Text(

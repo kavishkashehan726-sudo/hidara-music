@@ -237,6 +237,8 @@ class PlaybackService : MediaSessionService() {
             graph.settings.prefs.map { it.hiResOutput }.distinctUntilChanged().drop(1).collect(::rebuildPlayer)
         }
         scope.launch { PlayerHub.sleepAtSongEnd.collectLatest { player.pauseAtEndOfMediaItems = it } }
+        // hidara gone from the screen while paused: the notification can be swiped away at once
+        scope.launch { com.nimaa.hidara.HidaraApp.visible.drop(1).collect { if (!it) triggerNotificationUpdate() } }
         scope.launch { tick() }
         scope.launch { fadeLoop() }
         scope.launch { beats() }
@@ -245,8 +247,16 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+        if (!player.playWhenReady || player.mediaItemCount == 0) pauseAllPlayersAndStopSelf()
     }
+
+    /**
+     * Media3 keeps a paused song's notification pinned for ten minutes, so it can't be swiped away.
+     * That holds only while hidara is on screen; with the app closed a paused player lets go at once,
+     * and the notification (and the player in the quick settings) can be swiped off.
+     */
+    override fun onUpdateNotificationAsync(session: MediaSession, startInForegroundRequired: Boolean): ListenableFuture<Void> =
+        super.onUpdateNotificationAsync(session, startInForegroundRequired && (player.playWhenReady || com.nimaa.hidara.HidaraApp.visible.value))
 
     override fun onDestroy() {
         current = null

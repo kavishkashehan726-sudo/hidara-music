@@ -124,6 +124,29 @@ class CloudApi(http: OkHttpClient) {
     /** What the account's latest device played, or null when nothing in the last 12 hours. */
     suspend fun getHandoff(token: String): JsonObject? = call("GET", "/v1/handoff", token, null)["handoff"] as? JsonObject
 
+    /** Uploads a voice message (its audio and length); answers its key, to send it with. */
+    suspend fun putVoice(token: String, bytes: ByteArray, type: String, ms: Long): String = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url("$BASE/v1/voice")
+            .post(bytes.toRequestBody(type.toMediaType()))
+            .header("Authorization", "Bearer $token")
+            .header("X-Duration-Ms", ms.toString())
+            .build()
+        client.newCall(request).execute().use { response ->
+            val text = response.body.string()
+            if (!response.isSuccessful) throw failure(response.code, text)
+            (json.parseToJsonElement(text) as JsonObject)["key"]!!.jsonPrimitive.content
+        }
+    }
+
+    /** A voice message's audio, from its key. */
+    suspend fun voice(token: String, key: String): ByteArray = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url("$BASE/v1/$key").header("Authorization", "Bearer $token").build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw failure(response.code, response.body.string())
+            response.body.bytes()
+        }
+    }
+
     /** Any call to the account server, for the social parts (see data/social). */
     suspend fun request(method: String, path: String, token: String?, body: JsonObject? = null): JsonObject = call(method, path, token, body)
 

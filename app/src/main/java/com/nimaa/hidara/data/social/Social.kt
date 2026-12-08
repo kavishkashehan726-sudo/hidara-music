@@ -114,6 +114,9 @@ data class Quote(val id: String, val fromId: String, val fromName: String, val b
     }
 }
 
+/** A voice message: its key on the server (or "file:" and a path while it's sending) and its length. */
+data class Voice(val key: String, val ms: Long)
+
 data class ChatMessage(
     val id: String,
     val conv: String,
@@ -126,6 +129,12 @@ data class ChatMessage(
     val state: Int,
     val error: String?,
     val reply: Quote? = null,
+    /** Who reacted with what: user id to emoji. */
+    val reactions: Map<String, String> = emptyMap(),
+    /** The people a community message mentions, and whether it mentions everyone. */
+    val mentionIds: Set<String> = emptySet(),
+    val mentionAll: Boolean = false,
+    val voice: Voice? = null,
 ) {
     val pending: Boolean get() = state == ChatEntity.SENDING
     val failed: Boolean get() = state == ChatEntity.FAILED
@@ -152,6 +161,9 @@ class Social(
     private val prefs = context.getSharedPreferences("social", Context.MODE_PRIVATE)
 
     val live = Live(scope, api.http)
+
+    /** Notifications for private messages and mentions, and their settings. */
+    val alerts = SocialAlerts(context)
 
     private val _presence = MutableStateFlow<Map<String, Presence>>(emptyMap())
     val presence: StateFlow<Map<String, Presence>> = _presence.asStateFlow()
@@ -210,6 +222,8 @@ class Social(
             }
         }
         scope.launch { live.events.collect { runCatching { onEvent(it) } } }
+        // Not in unit tests, where WorkManager isn't set up
+        runCatching { SocialAlerts.schedule(context) }
         // What's playing goes to friends as it changes
         scope.launch {
             combine(playing, isPlaying, live.state) { song, on, state -> Triple(song, on, state) }
@@ -237,7 +251,7 @@ class Social(
             }
             "presence" -> presenceOf(e)?.let { p -> _presence.value = _presence.value + (p.uid to p) }
             "msg" -> (e["msg"] as? JsonObject)?.let { m ->
-                store(m)
+                store(m)?.let { entity -> me?.let { alerts.consider(listOf(entity), it) } }
                 // Whoever just sent stops showing as typing
                 val from = (m["from"] as? JsonObject)?.text("id")
                 val conv = m.text("conv")
@@ -274,6 +288,10 @@ class Social(
                 }
             }
             "deleted" -> me?.let { chat.delete(it, e.text("id") ?: return) }
+            "react" -> me?.let { owner ->
+                val reactions = e["reactions"] as? JsonObject
+                chat.setReactions(owner, e.text("id") ?: return, reactions?.takeIf { it.isNotEmpty() }?.toString())
+            }
             "typing" -> e.text("from")?.let { _typing.value = _typing.value + (it to System.currentTimeMillis()) }
             "chtyping" -> {
                 val channel = e.text("channel") ?: return
@@ -486,6 +504,15 @@ class Social(
     /** Tries a message that failed again. */
     suspend fun retry(message: ChatMessage) {
         val owner = me ?: return
+        val voice = message.voice
+        if (voice != null) {
+            val file = voiceFile(voice) ?: return
+            chat.delete(owner, message.id)
+            val copy = java.io.File(context.cacheDir, "voice-retry-" + System.nanoTime() + ".m4a")
+            file.copyTo(copy, overwrite = true)
+            sendVoice(message.conv, copy, voice.ms, message.reply)
+            return
+        }
         chat.delete(owner, message.id)
         send(message.conv, message.body, message.song, message.reply)
     }
@@ -543,19 +570,95 @@ class Social(
     suspend fun catchUp() {
         val owner = me ?: return
         val since = chat.latestPrivate(owner) ?: 0
-        storeAll(call("GET", "/v1/chat/inbox?since=$since")["messages"].array())
+        alerts.consider(storeAll(call("GET", "/v1/chat/inbox?since=$since")["messages"].array()), owner)
     }
 
-    private suspend fun storeAll(list: JsonArray) {
+    /** With hidara closed (the 15-minute check): private messages and mentions since the last look, as notifications. */
+    suspend fun checkForAlerts() {
         val owner = me ?: return
+        if (live.state.value == Live.State.Online) return
+        if (cloud.profile.value?.handle == null) return
+        val since = alerts.checkedSince
+        val found = storeAll(call("GET", "/v1/chat/inbox?since=$since")["messages"].array()) +
+            storeAll(call("GET", "/v1/chat/mentions?since=$since")["messages"].array())
+        alerts.consider(found, owner)
+    }
+
+    private suspend fun storeAll(list: JsonArray): List<ChatEntity> {
+        val owner = me ?: return emptyList()
         val entities = list.mapNotNull { (it as? JsonObject)?.let { m -> entityOf(owner, m) } }
         if (entities.isNotEmpty()) chat.upsert(entities)
+        return entities
     }
 
-    private suspend fun store(m: JsonObject) {
-        val owner = me ?: return
-        entityOf(owner, m)?.let { chat.upsert(listOf(it)) }
+    private suspend fun store(m: JsonObject): ChatEntity? {
+        val owner = me ?: return null
+        return entityOf(owner, m)?.also { chat.upsert(listOf(it)) }
     }
+
+    // ------------------------------------------------------------ reactions and voice
+
+    /** Reacts to a message, or takes the reaction back when it's the one already there. */
+    suspend fun react(message: ChatMessage, emoji: String) {
+        val owner = me ?: return
+        if (message.pending || message.failed || message.id.startsWith(LOCAL)) return
+        val next = if (message.reactions[owner] == emoji) "" else emoji
+        val reactions = if (next.isEmpty()) message.reactions - owner else message.reactions + (owner to next)
+        chat.setReactions(owner, message.id, if (reactions.isEmpty()) null else buildJsonObject { reactions.forEach { (k, v) -> put(k, v) } }.toString())
+        live.send(buildJsonObject { put("t", "react"); put("id", message.id); put("emoji", next) })
+    }
+
+    /** Sends a recorded voice message (an .m4a file on this phone, up to a minute). */
+    suspend fun sendVoice(conv: String, file: java.io.File, ms: Long, replyTo: Quote? = null) {
+        val owner = cloud.profile.value ?: return
+        val token = cloud.token ?: return
+        val cid = UUID.randomUUID().toString().replace("-", "").take(16)
+        val local = ChatEntity(
+            owner = owner.id, id = LOCAL + cid, conv = conv, senderId = owner.id, senderName = owner.name,
+            senderHandle = owner.handle, senderAv = owner.avatarVersion, senderBadge = owner.badge,
+            kind = "voice", body = "", song = null, meta = null, at = System.currentTimeMillis(), state = ChatEntity.SENDING,
+            reply = replyTo?.let { quoteJson(it).toString() }, voiceKey = "file:" + file.absolutePath, voiceMs = ms,
+        )
+        chat.upsert(listOf(local))
+        val key = try {
+            api.putVoice(token, file.readBytes(), "audio/mp4", ms)
+        } catch (e: Exception) {
+            chat.fail(owner.id, local.id, e.message ?: context.getString(com.nimaa.hidara.R.string.soc_not_connected))
+            return
+        }
+        // The recording is the server's now; keep this phone's copy as the cached one
+        runCatching { file.renameTo(voiceCache(key)) }
+        val message = buildJsonObject {
+            if (conv.startsWith("dm:")) {
+                put("t", "dm")
+                put("to", conv.removePrefix("dm:").split(":").first { it != owner.id })
+            } else {
+                put("t", "ch")
+                put("channel", conv.removePrefix("ch:"))
+            }
+            put("voice", buildJsonObject { put("key", key); put("ms", ms) })
+            replyTo?.let { put("replyTo", it.id) }
+            put("cid", cid)
+        }
+        chat.upsert(listOf(local.copy(voiceKey = key)))
+        if (!live.send(message)) chat.fail(owner.id, local.id, context.getString(com.nimaa.hidara.R.string.soc_not_connected))
+    }
+
+    private fun voiceCache(key: String): java.io.File =
+        java.io.File(context.cacheDir, "voice").apply { mkdirs() }.resolve(key.replace('/', '_') + ".m4a")
+
+    /** A voice message's audio as a file here, fetched once and kept in the cache. */
+    suspend fun voiceFile(voice: Voice): java.io.File? {
+        if (voice.key.startsWith("file:")) return java.io.File(voice.key.removePrefix("file:")).takeIf { it.exists() }
+        val file = voiceCache(voice.key)
+        if (file.exists() && file.length() > 0) return file
+        val token = cloud.token ?: return null
+        val bytes = runCatching { api.voice(token, voice.key) }.getOrNull() ?: return null
+        return withContext(kotlinx.coroutines.Dispatchers.IO) { file.writeBytes(bytes); file }
+    }
+
+    /** Whether this account may mention everyone in the community. */
+    val canMentionEveryone: Boolean get() = cloud.profile.value?.badge in setOf("maker", "staff", "official")
 
     /** Every chat on this phone as JSON, to keep somewhere else or bring to a new phone. */
     suspend fun exportJson(): String {
@@ -712,6 +815,10 @@ class Social(
             meta = (m["meta"] as? JsonObject)?.toString(),
             at = m.long("at") ?: System.currentTimeMillis(),
             reply = (m["reply"] as? JsonObject)?.toString(),
+            reactions = (m["reactions"] as? JsonObject)?.takeIf { it.isNotEmpty() }?.toString(),
+            mentions = (m["mentions"] as? JsonObject)?.toString(),
+            voiceKey = (m["voice"] as? JsonObject)?.text("key"),
+            voiceMs = (m["voice"] as? JsonObject)?.long("ms") ?: 0,
         )
     }
 
@@ -727,6 +834,14 @@ class Social(
         state = e.state,
         error = e.error,
         reply = e.reply?.let { quoteOf(it) },
+        reactions = e.reactions?.let { r ->
+            runCatching { (kotlinx.serialization.json.Json.parseToJsonElement(r) as JsonObject).mapValues { (it.value as JsonPrimitive).content } }.getOrNull()
+        }.orEmpty(),
+        mentionIds = e.mentions?.let { m ->
+            runCatching { ((kotlinx.serialization.json.Json.parseToJsonElement(m) as JsonObject)["ids"] as JsonArray).map { (it as JsonPrimitive).content }.toSet() }.getOrNull()
+        }.orEmpty(),
+        mentionAll = e.mentions?.contains("\"all\":true") == true,
+        voice = e.voiceKey?.let { Voice(it, e.voiceMs) },
     )
 
     private fun quoteJson(q: Quote): JsonObject = buildJsonObject {

@@ -148,8 +148,10 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
     val glass = rememberGlassBackdrop()
 
     // Scrolling down folds the tab bar into one row, scrolling up opens it again
+    // A chat never folds it: its message box sits on the open bar, and a folded bar would leave a gap below the box
     var folded by remember { mutableStateOf(false) }
-    val foldScroll = remember { FoldScroll { folded = it } }
+    val inChat by androidx.compose.runtime.rememberUpdatedState(route?.startsWith("chat/") == true || route?.startsWith("channel/") == true)
+    val foldScroll = remember { FoldScroll { folded = it && !inChat } }
     LaunchedEffect(route) { folded = false }
 
     LaunchedEffect(Unit) {
@@ -196,6 +198,12 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
         Incoming.value = null
         if (intent.getBooleanExtra(com.nimaa.hidara.MainActivity.OPEN_PLAYER, false)) {
             sheet.open()
+            return@LaunchedEffect
+        }
+        intent.getStringExtra(com.nimaa.hidara.MainActivity.OPEN_CONV)?.let { conv ->
+            val mine = graph.cloud.profile.value?.id
+            if (conv.startsWith("ch:")) nav.channel(conv.removePrefix("ch:"))
+            else conv.removePrefix("dm:").split(":").firstOrNull { it != mine }?.let { nav.chat(it) }
             return@LaunchedEffect
         }
         if (intent.getBooleanExtra(com.nimaa.hidara.MainActivity.OPEN_UPDATE, false)) {

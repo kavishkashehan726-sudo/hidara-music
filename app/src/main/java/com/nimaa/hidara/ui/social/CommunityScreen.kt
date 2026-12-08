@@ -283,6 +283,53 @@ fun SocialSettingsScreen() {
             }
             GroupGap()
         }
+        item(key = "alerts") {
+            val alerts by social.alerts.settings.collectAsState()
+            // Android 13+ asks before an app may notify; and the person can turn hidara off in system settings
+            var allowed by remember { mutableStateOf(androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) }
+            val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+                allowed = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+            }
+            fun systemSettings() = context.startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            GroupedSection(header = stringResource(R.string.soc_notif_title), footer = stringResource(R.string.soc_notif_note)) {
+                if (!allowed) GroupRow(
+                    stringResource(R.string.soc_notif_blocked), icon = R.drawable.ph_bell_fill, iconColor = hidara.danger,
+                    value = stringResource(R.string.soc_notif_allow), chevron = true,
+                    onClick = {
+                        if (android.os.Build.VERSION.SDK_INT >= 33) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) else systemSettings()
+                    },
+                )
+                GroupRow(
+                    stringResource(R.string.soc_notif_dms), icon = R.drawable.ph_chat_circle_dots_fill, iconColor = Blue, subtitle = stringResource(R.string.soc_notif_dms_sub),
+                    trailing = { IosSwitch(alerts.privateMessages, { on -> social.alerts.update { it.copy(privateMessages = on) } }) },
+                )
+                GroupRow(
+                    stringResource(R.string.soc_notif_mentions), icon = R.drawable.ph_at_fill, iconColor = Gold, subtitle = stringResource(R.string.soc_notif_mentions_sub),
+                    trailing = { IosSwitch(alerts.mentions, { on -> social.alerts.update { it.copy(mentions = on) } }) },
+                )
+                GroupRow(
+                    stringResource(R.string.soc_notif_replies), icon = R.drawable.ph_arrow_bend_up_left_fill, iconColor = Green, subtitle = stringResource(R.string.soc_notif_replies_sub),
+                    trailing = { IosSwitch(alerts.replies, { on -> social.alerts.update { it.copy(replies = on) } }) },
+                )
+                GroupRow(
+                    stringResource(R.string.soc_notif_everyone), icon = R.drawable.ph_megaphone_fill, iconColor = Purple, subtitle = stringResource(R.string.soc_notif_everyone_sub),
+                    trailing = { IosSwitch(alerts.everyone, { on -> social.alerts.update { it.copy(everyone = on) } }) },
+                )
+                GroupRow(
+                    stringResource(R.string.soc_notif_preview), icon = R.drawable.ph_eye_fill, iconColor = Blue, subtitle = stringResource(R.string.soc_notif_preview_sub),
+                    trailing = { IosSwitch(alerts.preview, { on -> social.alerts.update { it.copy(preview = on) } }) },
+                )
+                GroupRow(
+                    stringResource(R.string.soc_notif_system), icon = R.drawable.ph_bell_fill, iconColor = Gold, subtitle = stringResource(R.string.soc_notif_system_sub),
+                    chevron = true, divider = false, onClick = { systemSettings() },
+                )
+            }
+            GroupGap()
+        }
         item(key = "backup") {
             GroupedSection(header = stringResource(R.string.soc_settings_backup), footer = stringResource(R.string.soc_settings_backup_footer)) {
                 GroupRow(stringResource(R.string.soc_backup_json), icon = R.drawable.ph_file_arrow_down_fill, iconColor = Blue, subtitle = stringResource(R.string.soc_backup_json_body), onClick = { saveJson.launch("hidara-chats.json") })

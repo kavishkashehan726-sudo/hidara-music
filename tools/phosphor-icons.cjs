@@ -14,6 +14,9 @@ const path = require('path')
 
 const ICONS = [
   'ArrowBendUpLeft',
+  'Bell',
+  'At',
+  'Megaphone',
   'UsersThree',
   'CalendarBlank',
   'ChatCircleDots',

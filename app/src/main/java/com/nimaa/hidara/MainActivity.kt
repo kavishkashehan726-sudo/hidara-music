@@ -22,6 +22,9 @@ class MainActivity : ComponentActivity() {
 
         /** Set by the update notification: install the new version. */
         const val OPEN_UPDATE = "open_update"
+
+        /** Set by a chat notification: open that chat ("dm:…" or "ch:…"). */
+        const val OPEN_CONV = "open_conv"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

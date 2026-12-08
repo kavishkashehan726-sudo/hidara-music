@@ -9,7 +9,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
@@ -20,6 +24,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import com.nimaa.hidara.data.social.Quote
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -59,6 +64,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -265,14 +272,25 @@ private fun ChatView(
     val nav = LocalNav.current
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
-    val me = graph.cloud.profile.collectAsState().value?.id
+    val profile = graph.cloud.profile.collectAsState().value
+    val me = profile?.id
+    val myHandle = profile?.handle
     val stream = remember(conv) { social.messages(conv) }
+    // This chat is on screen: it doesn't notify, and its notification goes
+    DisposableEffect(conv) {
+        social.alerts.openConv.value = conv
+        social.alerts.clear(conv)
+        onDispose { if (social.alerts.openConv.value == conv) social.alerts.openConv.value = null }
+    }
     val all by stream.collectAsState(emptyList())
     val friends by social.friends.collectAsState()
     val blocked = friends?.blocked.orEmpty().map { it.id }.toSet()
     val messages = all.filter { it.from.id !in blocked }
     val playing by graph.player.current.collectAsState()
     var text by remember { mutableStateOf("") }
+    // Where the cursor is, so picking a mention can put it after the name
+    var caret by remember { mutableStateOf(androidx.compose.ui.text.TextRange(0)) }
+    var composing by remember { mutableStateOf<androidx.compose.ui.text.TextRange?>(null) }
     var more by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(conv) {
@@ -300,6 +318,58 @@ private fun ChatView(
     }
     val listState = rememberLazyListState()
     val nothingPlaying = stringResource(R.string.soc_nothing_playing)
+
+    // Voice messages: tap the mic, talk (up to a minute), send or delete
+    val context = LocalContext.current
+    val recorder = remember { VoiceRecorder(context) }
+    var recording by remember { mutableStateOf(false) }
+    var recElapsed by remember { mutableLongStateOf(0L) }
+    DisposableEffect(Unit) { onDispose { recorder.cancel() } }
+    val micNeeded = stringResource(R.string.soc_mic_needed)
+    val askNotify = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !social.alerts.askedPermission &&
+            !androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+        ) {
+            social.alerts.askedPermission = true
+            askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    fun sendRecording() {
+        recording = false
+        val (file, ms) = recorder.finish() ?: return
+        val quote = replying
+        replying = null
+        scope.launch { social.sendVoice(conv, file, ms, quote) }
+    }
+    LaunchedEffect(recording) {
+        while (recording) {
+            recElapsed = recorder.elapsed
+            if (recElapsed >= VOICE_MAX_MS) sendRecording()
+            delay(200)
+        }
+    }
+    val askMic = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) recording = recorder.start() else scope.launch { toast.showSnackbar(micNeeded) }
+    }
+    fun startRecording() {
+        VoicePlayback.stop()
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) recording = recorder.start() else askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+    }
+
+    // "@" in a channel: members to mention (and "@everyone" for those allowed it)
+    val mentionQuery = if (channel && !readOnly) mentionQuery(text) else null
+    var suggestions by remember { mutableStateOf<List<Person>>(emptyList()) }
+    LaunchedEffect(mentionQuery) {
+        if (mentionQuery == null) {
+            suggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(150)
+        suggestions = runCatching { social.members(mentionQuery).first }.getOrDefault(emptyList()).filter { it.id != me && it.handle != null }
+    }
     var lastTyping by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(conv) {
@@ -408,6 +478,9 @@ private fun ChatView(
                                 }
                             },
                             onReport = { reporting = m },
+                            canReact = !m.pending && !m.failed && !m.id.startsWith(Social.LOCAL),
+                            myHandle = myHandle,
+                            onReact = { e -> scope.launch { social.react(m, e) } },
                         )
                     }
                 }
@@ -417,6 +490,13 @@ private fun ChatView(
         Column(Modifier.fillMaxWidth().background(hidara.bg0).padding(bottom = bottom)) {
             refused?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = hidara.danger, modifier = Modifier.padding(horizontal = PageGutter, vertical = 4.dp)) }
             hint?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = hidara.fg2, modifier = Modifier.padding(horizontal = PageGutter, vertical = 4.dp)) }
+            if (mentionQuery != null) MentionSuggestions(
+                suggestions, everyone = social.canMentionEveryone && "everyone".startsWith(mentionQuery),
+            ) { handle ->
+                text = completeMention(text, handle)
+                caret = androidx.compose.ui.text.TextRange(text.length)
+                composing = null
+            }
             val quoting = replying
             if (quoting != null && !readOnly) ReplyBar(quoting, mine = quoting.fromId == me) { replying = null }
             if (readOnly) {
@@ -426,6 +506,8 @@ private fun ChatView(
                         .padding(14.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text(readOnlyText ?: stringResource(R.string.soc_readonly), style = MaterialTheme.typography.labelLarge, color = if (onReadOnlyClick != null) hidara.accent else hidara.fg2) }
+            } else if (recording) {
+                RecordingBar(recElapsed, onCancel = { recording = false; recorder.cancel() }, onSend = { sendRecording() })
             } else {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
                     Icon(
@@ -441,9 +523,12 @@ private fun ChatView(
                         }.padding(11.dp),
                     )
                     TextField(
-                        value = text,
-                        onValueChange = {
+                        value = androidx.compose.ui.text.input.TextFieldValue(text, caret, composing?.takeIf { it.max <= text.length }),
+                        onValueChange = { v ->
+                            val it = v.text
                             text = it.take(1000)
+                            caret = v.selection
+                            composing = v.composition
                             val t = System.currentTimeMillis()
                             if (onTyping != null && it.isNotBlank() && t - lastTyping > 4_000) {
                                 lastTyping = t
@@ -461,7 +546,7 @@ private fun ChatView(
                         modifier = Modifier.weight(1f),
                     )
                     val canSend = text.isNotBlank()
-                    Icon(
+                    if (!canSend) MicButton { startRecording() } else Icon(
                         painterResource(R.drawable.ph_paper_plane_right_fill), stringResource(R.string.soc_report_send), tint = if (canSend) Color.White else hidara.fg3,
                         modifier = Modifier.padding(start = 6.dp).size(46.dp).clip(CircleShape).background(if (canSend) hidara.accent else hidara.bg1)
                             .bounceClick(enabled = canSend) {
@@ -519,6 +604,9 @@ private fun Bubble(
     onReply: () -> Unit,
     onQuote: (String) -> Unit,
     onReport: () -> Unit,
+    canReact: Boolean = false,
+    myHandle: String? = null,
+    onReact: (String) -> Unit = {},
 ) {
     val graph = LocalContext.current.graph
     val nav = LocalNav.current
@@ -537,23 +625,37 @@ private fun Bubble(
     Box(
         Modifier.fillMaxWidth().background(highlight, RoundedCornerShape(14.dp)).then(
             if (!canReply) Modifier else Modifier.pointerInput(m.id) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        if (armed) onReply()
+                // Read before the list and the bubble's own tap do (the first pass), so a sideways swipe wins on
+                // every phone: some (a Samsung A07 on Android 17) let the list or the long press take it first
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var moved = Offset.Zero
+                    var swiping = false
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            val delta = change.positionChange()
+                            if (!swiping) {
+                                if (change.isConsumed) break
+                                moved += delta
+                                // Mostly up or down: a scroll, leave it to the list
+                                if (abs(moved.y) > slop && abs(moved.y) >= abs(moved.x)) break
+                                if (moved.x > slop * 0.8f && moved.x > abs(moved.y) * 1.2f) swiping = true else continue
+                            }
+                            change.consume()
+                            val next = (drag.value + delta.x * (if (drag.value > limit) 0.35f else 1f)).coerceIn(0f, limit * 1.5f)
+                            scope.launch { drag.snapTo(next) }
+                            val ready = next >= limit
+                            if (ready && !armed) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            armed = ready
+                        }
+                        if (swiping && armed) onReply()
+                    } finally {
                         armed = false
-                        scope.launch { drag.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 500f)) }
-                    },
-                    onDragCancel = {
-                        armed = false
-                        scope.launch { drag.animateTo(0f) }
-                    },
-                ) { change, dx ->
-                    val next = (drag.value + dx * (if (drag.value > limit) 0.35f else 1f)).coerceIn(0f, limit * 1.5f)
-                    if (next > 0f) change.consume()
-                    scope.launch { drag.snapTo(next) }
-                    val ready = next >= limit
-                    if (ready && !armed) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    armed = ready
+                        if (swiping) scope.launch { drag.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 500f)) }
+                    }
                 }
             },
         ),
@@ -585,7 +687,15 @@ private fun Bubble(
             }
             Box {
                 Column(
-                    Modifier.clip(RoundedCornerShape(18.dp)).background(if (mine) hidara.accent else hidara.bg1)
+                    Modifier.clip(RoundedCornerShape(18.dp))
+                        .background(
+                            when {
+                                mine -> hidara.accent
+                                // Mentions this person (or everyone): a warmer bubble, as WhatsApp does
+                                me != null && (me in m.mentionIds || m.mentionAll) -> androidx.compose.ui.graphics.lerp(hidara.bg1, hidara.accent, 0.22f)
+                                else -> hidara.bg1
+                            },
+                        )
                         .combinedClickable(
                             onClick = {
                                 if (m.failed) scope.launch { graph.social.retry(m) }
@@ -608,7 +718,8 @@ private fun Bubble(
                             Icon(painterResource(R.drawable.ph_play_fill), null, tint = if (mine) Color.White else hidara.accent, modifier = Modifier.size(20.dp))
                         }
                     }
-                    if (m.body.isNotEmpty()) Text(m.body, style = MaterialTheme.typography.bodyLarge, color = if (mine) Color.White else hidara.fg0)
+                    m.voice?.let { VoiceBubble(it, m.id, mine) }
+                    if (m.body.isNotEmpty()) MentionText(m.body, mine, myHandle)
                     m.meta?.let { meta ->
                         val info = runCatching { org.json.JSONObject(meta) }.getOrNull()
                         if (info != null) Text(
@@ -618,6 +729,10 @@ private fun Bubble(
                     }
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = hidara.bg2) {
+                    if (canReact) ReactionPicker(current = me?.let { m.reactions[it] }) {
+                        menu = false
+                        onReact(it)
+                    }
                     if (canReply) DropdownMenuItem(text = { Text(stringResource(R.string.soc_reply)) }, onClick = {
                         menu = false
                         onReply()
@@ -641,6 +756,7 @@ private fun Bubble(
                     })
                 }
             }
+            ReactionChips(m.reactions, me, mine) { if (canReact) onReact(it) }
             // When it was sent, and how long the server keeps it
             val age = System.currentTimeMillis() - m.at
             val line = when {

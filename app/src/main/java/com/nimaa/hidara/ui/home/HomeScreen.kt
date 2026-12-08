@@ -190,7 +190,16 @@ fun HomeScreen(onSearch: () -> Unit) {
                         ) { PrimaryPill(stringResource(R.string.home_empty_action), onSearch) }
                     }
                 }
-                items(shelves, key = { it.title }) { shelf ->
+                // YouTube Music can send two shelves with the same title; a list key must be unique
+                val keyed = shelves.let { list ->
+                    val seen = HashMap<String, Int>()
+                    list.map { shelf ->
+                        val n = (seen[shelf.title] ?: 0) + 1
+                        seen[shelf.title] = n
+                        (if (n == 1) shelf.title else shelf.title + "#" + n) to shelf
+                    }
+                }
+                items(keyed, key = { it.first }) { (_, shelf) ->
                     Column(if (Lite.on) Modifier else Modifier.animateItem()) {
                         if (shelf.items.count { it is Song } * 2 > shelf.items.size && shelf.items.size >= 8) {
                             QuickPicks(shelf, onPlay = { song -> graph.player.play(listOf(song)) }, onMore = { menuFor = it })

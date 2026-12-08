@@ -39,6 +39,13 @@ data class ChatEntity(
     val error: String? = null,
     /** The message this one answers, as a short quote ({id, from: {id, name}, kind, body}), or null. */
     val reply: String? = null,
+    /** Reactions, as JSON ({user id: emoji}), or null when there are none. */
+    val reactions: String? = null,
+    /** Who a community message mentions, as JSON ({ids, all}), or null. */
+    val mentions: String? = null,
+    /** A voice message's key on the server (or "file:" and a path on this phone while it's sending). */
+    val voiceKey: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "0") val voiceMs: Long = 0,
 ) {
     companion object {
         const val SENT = 0
@@ -116,9 +123,12 @@ interface ChatDao {
 
     @Query("DELETE FROM chat WHERE owner = :owner AND conv = :conv")
     suspend fun clear(owner: String, conv: String)
+
+    @Query("UPDATE chat SET reactions = :reactions WHERE owner = :owner AND id = :id")
+    suspend fun setReactions(owner: String, id: String, reactions: String?)
 }
 
-@Database(entities = [ChatEntity::class, ChatReadEntity::class], version = 2, exportSchema = true)
+@Database(entities = [ChatEntity::class, ChatReadEntity::class], version = 3, exportSchema = true)
 abstract class SocialDb : RoomDatabase() {
     abstract fun chat(): ChatDao
 
@@ -130,7 +140,17 @@ abstract class SocialDb : RoomDatabase() {
             }
         }
 
+        /** 3: reactions, mentions and voice messages. */
+        private val VOICES = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE chat ADD COLUMN reactions TEXT")
+                db.execSQL("ALTER TABLE chat ADD COLUMN mentions TEXT")
+                db.execSQL("ALTER TABLE chat ADD COLUMN voiceKey TEXT")
+                db.execSQL("ALTER TABLE chat ADD COLUMN voiceMs INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun open(context: Context): SocialDb =
-            Room.databaseBuilder(context, SocialDb::class.java, "social.db").addMigrations(QUOTES).build()
+            Room.databaseBuilder(context, SocialDb::class.java, "social.db").addMigrations(QUOTES, VOICES).build()
     }
 }

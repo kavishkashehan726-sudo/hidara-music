@@ -371,6 +371,8 @@
 
     <!-- Updates (website APK) -->
     <string name="channel_updates">Updates</string>
+    <string name="channel_private_messages">Private messages</string>
+    <string name="channel_mentions">Mentions in the community</string>
     <string name="set_updates">Updates</string>
     <string name="scrobble_header">Scrobbling</string>
     <string name="scrobble_footer">Songs count once you\'ve heard half of them, or four minutes. Listens made offline go out when you\'re back online.</string>
@@ -767,4 +769,37 @@
     <string name="soc_member_since_row">Member since</string>
     <string name="soc_friends_row">Friends and chat</string>
     <string name="soc_friends_off">Off</string>
+    <string name="soc_alert_dm">New private message</string>
+    <string name="soc_alert_mention">Mentioned you</string>
+    <string name="soc_alert_reply">Replied to you</string>
+    <string name="soc_alert_everyone">Mentioned everyone</string>
+    <string name="soc_alert_in_channel">%1$s in #%2$s</string>
+    <string name="soc_alert_song">Shared a song</string>
+    <string name="soc_voice_message">Voice message</string>
+    <string name="soc_react">React</string>
+    <string name="soc_record_voice">Record a voice message</string>
+    <string name="soc_voice_cancel">Delete recording</string>
+    <string name="soc_voice_send">Send voice message</string>
+    <string name="soc_voice_play">Play voice message</string>
+    <string name="soc_voice_pause">Pause voice message</string>
+    <string name="soc_voice_failed">That voice message can\'t be played right now.</string>
+    <string name="soc_voice_limit">Voice messages stop at one minute.</string>
+    <string name="soc_mic_needed">hidara needs the microphone to record a voice message.</string>
+    <string name="soc_mention_everyone">Notify every member of the community</string>
+    <string name="soc_notif_title">Notifications</string>
+    <string name="soc_notif_dms">Private messages</string>
+    <string name="soc_notif_dms_sub">When a friend sends you a message</string>
+    <string name="soc_notif_mentions">Mentions</string>
+    <string name="soc_notif_mentions_sub">When someone writes your @handle in the community</string>
+    <string name="soc_notif_replies">Replies</string>
+    <string name="soc_notif_replies_sub">When someone replies to your message in the community</string>
+    <string name="soc_notif_everyone">@everyone</string>
+    <string name="soc_notif_everyone_sub">When hidara mentions every member</string>
+    <string name="soc_notif_preview">Show message text</string>
+    <string name="soc_notif_preview_sub">Off: notifications only say who wrote</string>
+    <string name="soc_notif_system">Sound and vibration</string>
+    <string name="soc_notif_system_sub">Set in Android\'s settings for hidara</string>
+    <string name="soc_notif_blocked">Notifications are off for hidara. Turn them on to hear about messages.</string>
+    <string name="soc_notif_allow">Allow</string>
+    <string name="soc_notif_note">Only messages meant for you notify; the rest of the community stays quiet. With hidara closed, a new one can take up to 15 minutes to show.</string>
 </resources>
