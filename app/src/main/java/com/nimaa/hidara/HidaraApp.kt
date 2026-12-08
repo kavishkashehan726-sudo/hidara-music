@@ -160,10 +160,10 @@ class AppGraph(private val app: Application) {
             app.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
                 object : ConnectivityManager.NetworkCallback() {
                     private var lastVpn: Boolean? = null
-                    override fun onAvailable(network: android.net.Network) = streams.reset()
+                    override fun onAvailable(network: android.net.Network) = streams.connectionChanged()
                     override fun onCapabilitiesChanged(network: android.net.Network, caps: NetworkCapabilities) {
                         val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-                        if (lastVpn != null && lastVpn != vpn) streams.reset()
+                        if (lastVpn != null && lastVpn != vpn) streams.connectionChanged()
                         lastVpn = vpn
                     }
                 },
