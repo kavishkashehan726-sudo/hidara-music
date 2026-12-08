@@ -1,5 +1,51 @@
 [
   {
+    "version": "0.13.0",
+    "date": "2026-12-08",
+    "items": [
+      {
+        "kind": "new",
+        "title": "Reactions",
+        "text": "Press and hold a message to react with 👍 ❤️ 😂 😮 😢 or 🙏, like WhatsApp. Reactions show under the message with a count; tap yours again to take it back."
+      },
+      {
+        "kind": "new",
+        "title": "Mentions",
+        "text": "Type @ in the community to pick someone by name, and they get notified. A message that mentions you stands out. hidara's team can write @everyone to reach every member at once."
+      },
+      {
+        "kind": "new",
+        "title": "Voice messages",
+        "text": "Tap the mic next to the box to record a voice message, up to a minute, in clear sound. Send it or delete it; it plays right in the chat on phones and PCs."
+      },
+      {
+        "kind": "new",
+        "title": "Chat notifications",
+        "text": "A notification when a friend messages you, or when someone mentions you or replies to you in the community. The rest of the community stays quiet. Choose what notifies in Friends settings › Notifications."
+      },
+      {
+        "kind": "fixed",
+        "title": "Gap under the message box",
+        "text": "Scrolling a chat no longer shrinks the bar at the bottom and leaves an empty gap under the message box."
+      },
+      {
+        "kind": "fixed",
+        "title": "Closing the player",
+        "text": "With hidara closed and the music paused, the player in your notifications and quick settings can be swiped away again."
+      },
+      {
+        "kind": "fixed",
+        "title": "Swipe to reply on more phones",
+        "text": "Swiping a message to reply now works on phones where it didn't, such as some Samsung Galaxy A models."
+      },
+      {
+        "kind": "fixed",
+        "title": "Home crash",
+        "text": "Fixed a crash on Home when YouTube Music sent two shelves with the same name."
+      }
+    ]
+  },
+  {
     "version": "0.12.1",
     "date": "2026-12-08",
     "items": [
