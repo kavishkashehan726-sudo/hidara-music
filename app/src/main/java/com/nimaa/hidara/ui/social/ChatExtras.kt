@@ -1,5 +1,14 @@
 package com.nimaa.hidara.ui.social
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -41,22 +50,91 @@ private val MENTION_WORD = Regex("""(^|[^\w@.])(@[a-z0-9][a-z0-9._]{1,18}[a-z0-9
 
 /** A message's words with each @mention stood out; one naming this person stands out most. */
 @Composable
-fun MentionText(body: String, mine: Boolean, myHandle: String?) {
+fun MentionText(body: String, mine: Boolean, myHandle: String?, links: Boolean = false) {
     val base = if (mine) Color.White else hidara.fg0
+    val accent = if (mine) Color.White else hidara.accent
+    val mentionBg = hidara.accent.copy(alpha = 0.16f)
     val text = buildAnnotatedString {
+        // Mentions, and in posts from hidara (the only ones that may hold them) web links, in order
+        val marks = MENTION_WORD.findAll(body).map { it.groups[2]!!.range to false } +
+            (if (links) LINK.findAll(body).map { it.range to true } else emptySequence())
         var at = 0
-        for (match in MENTION_WORD.findAll(body)) {
-            val word = match.groups[2]!!
-            append(body.substring(at, word.range.first))
-            val me = word.value.removePrefix("@") == myHandle || word.value == "@everyone" || word.value == "@all"
-            withStyle(SpanStyle(color = if (mine) Color.White else hidara.accent, fontWeight = if (me) FontWeight.Bold else FontWeight.SemiBold, background = if (me && !mine) hidara.accent.copy(alpha = 0.16f) else Color.Unspecified)) {
-                append(word.value)
+        for ((range, isLink) in marks.sortedBy { it.first.first }) {
+            if (range.first < at) continue
+            append(body.substring(at, range.first))
+            val word = body.substring(range)
+            if (isLink) {
+                withLink(LinkAnnotation.Url(word, TextLinkStyles(SpanStyle(color = accent, textDecoration = TextDecoration.Underline)))) { append(word) }
+            } else {
+                val me = word.removePrefix("@") == myHandle || word == "@everyone" || word == "@all"
+                withStyle(SpanStyle(color = accent, fontWeight = if (me) FontWeight.Bold else FontWeight.SemiBold, background = if (me && !mine) mentionBg else Color.Unspecified)) {
+                    append(word)
+                }
             }
-            at = word.range.last + 1
+            at = range.last + 1
         }
         append(body.substring(at))
     }
     Text(text, style = MaterialTheme.typography.bodyLarge, color = base)
+}
+
+private val LINK = Regex("""https?://[^\s<>"']+[^\s<>"'.,!?)]""")
+
+/** A post's photos (a grid, tap one to see it whole) and its link card. */
+@Composable
+fun AttachView(attach: com.nimaa.hidara.data.social.Attach, mine: Boolean) {
+    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    Column(Modifier.padding(bottom = 6.dp).widthIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val pics = attach.images
+        if (pics.size == 1) {
+            val p = pics[0]
+            val ratio = if (p.w > 0 && p.h > 0) (p.w.toFloat() / p.h).coerceIn(0.6f, 1.9f) else 1f
+            coil3.compose.AsyncImage(
+                model = p.url, contentDescription = stringResource(R.string.soc_photo), contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(12.dp)).background(hidara.bg2).bounceClick(scale = 0.98f) { open = p.url },
+            )
+        } else if (pics.isNotEmpty()) {
+            for (row in pics.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (p in row) coil3.compose.AsyncImage(
+                    model = p.url, contentDescription = stringResource(R.string.soc_photo), contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(hidara.bg2).bounceClick(scale = 0.98f) { open = p.url },
+                )
+                if (row.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            }
+        }
+        attach.link?.let { l ->
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (mine) Color.Black.copy(alpha = 0.18f) else hidara.bg2)
+                    .bounceClick(scale = 0.98f) { runCatching { uri.openUri(l.url) } },
+            ) {
+                l.image?.let { img ->
+                    coil3.compose.AsyncImage(
+                        model = img, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1.91f).background(hidara.bg3),
+                    )
+                }
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                    if (l.site.isNotEmpty()) Text(l.site, style = MaterialTheme.typography.labelSmall, color = if (mine) Color.White.copy(alpha = 0.8f) else hidara.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(l.title.ifEmpty { l.url }, style = MaterialTheme.typography.titleSmall, color = if (mine) Color.White else hidara.fg0, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (l.desc.isNotEmpty()) Text(l.desc, style = MaterialTheme.typography.bodySmall, color = if (mine) Color.White.copy(alpha = 0.85f) else hidara.fg1, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+    open?.let { url ->
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { open = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            androidx.compose.foundation.layout.Box(
+                Modifier.fillMaxSize().background(Color.Black).bounceClick(scale = 1f) { open = null },
+                contentAlignment = Alignment.Center,
+            ) {
+                coil3.compose.AsyncImage(model = url, contentDescription = stringResource(R.string.soc_photo), contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            }
+        }
+    }
 }
 
 /** The "@word" being typed at the end of the box, without the @, or null. */
@@ -144,7 +222,7 @@ fun MicButton(onClick: () -> Unit) {
 }
 
 /** The kinds of message this version of hidara can show. A newer app may send others. */
-val KNOWN_KINDS = setOf("text", "song", "voice")
+val KNOWN_KINDS = setOf("text", "song", "voice", "image")
 
 /**
  * In place of a message this version can't show (something added in a newer hidara), as
@@ -167,6 +245,21 @@ fun NeedsNewerVersion(mine: Boolean) {
                 scope.launch { runCatching { graph.updater.check() } }
                 nav.settings()
             },
+        )
+    }
+}
+
+/** The round "down to the newest" button over a chat, with a count of what came in meanwhile. */
+@Composable
+fun JumpDown(unseen: Int, onClick: () -> Unit) {
+    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.TopEnd) {
+        Icon(
+            painterResource(R.drawable.ph_caret_down), stringResource(R.string.soc_jump_down), tint = hidara.fg0,
+            modifier = Modifier.padding(top = 6.dp).size(44.dp).clip(CircleShape).background(hidara.bg2).bounceClick(onClick = onClick).padding(12.dp),
+        )
+        if (unseen > 0) Text(
+            if (unseen > 99) "99+" else unseen.toString(), style = MaterialTheme.typography.labelSmall, color = Color.White,
+            modifier = Modifier.clip(CircleShape).background(hidara.accent).padding(horizontal = 6.dp, vertical = 1.dp),
         )
     }
 }

@@ -782,6 +782,8 @@
     <string name="set_appearance_system">Same as the phone</string>
     <string name="set_accent">Colour</string>
     <string name="set_accent_body">The tint on buttons, links and the playing song. Now Playing still takes the cover\'s colours.</string>
+    <string name="soc_photo">Photo</string>
+    <string name="soc_jump_down">Go to the newest message</string>
     <string name="soc_needs_update">This message needs a newer version of hidara.</string>
     <string name="soc_check_updates">Check for updates</string>
     <string name="soc_react">React</string>

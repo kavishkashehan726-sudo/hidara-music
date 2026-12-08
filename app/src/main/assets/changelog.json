@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.14.0",
+    "date": "2026-12-08",
+    "items": [
+      {
+        "kind": "new",
+        "title": "Photos and links from hidara",
+        "text": "Posts from hidara can carry photos and links. Links show a preview card with a picture; tap a photo to see it whole, or a link to open it."
+      },
+      {
+        "kind": "better",
+        "title": "Read in peace",
+        "text": "Reading further up a chat, new messages no longer pull you down to the bottom. A down arrow shows how many came in; tap it to jump to the newest. At the bottom, the chat follows along as before."
+      }
+    ]
+  },
+  {
     "version": "0.13.1",
     "date": "2026-12-08",
     "items": [

@@ -46,6 +46,8 @@ data class ChatEntity(
     /** A voice message's key on the server (or "file:" and a path on this phone while it's sending). */
     val voiceKey: String? = null,
     @androidx.room.ColumnInfo(defaultValue = "0") val voiceMs: Long = 0,
+    /** Photos and a link card on a post from hidara, as JSON ({images, link}), or null. */
+    val attach: String? = null,
 ) {
     companion object {
         const val SENT = 0
@@ -131,7 +133,7 @@ interface ChatDao {
     suspend fun setReactions(owner: String, id: String, reactions: String?)
 }
 
-@Database(entities = [ChatEntity::class, ChatReadEntity::class], version = 3, exportSchema = true)
+@Database(entities = [ChatEntity::class, ChatReadEntity::class], version = 4, exportSchema = true)
 abstract class SocialDb : RoomDatabase() {
     abstract fun chat(): ChatDao
 
@@ -153,7 +155,14 @@ abstract class SocialDb : RoomDatabase() {
             }
         }
 
+        /** 4: photos and link cards on posts from hidara. */
+        private val ATTACH = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE chat ADD COLUMN attach TEXT")
+            }
+        }
+
         fun open(context: Context): SocialDb =
-            Room.databaseBuilder(context, SocialDb::class.java, "social.db").addMigrations(QUOTES, VOICES).build()
+            Room.databaseBuilder(context, SocialDb::class.java, "social.db").addMigrations(QUOTES, VOICES, ATTACH).build()
     }
 }

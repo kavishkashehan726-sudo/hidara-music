@@ -71,6 +71,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -395,12 +397,31 @@ private fun ChatView(
 
     // Something new at the foot (a message, someone typing): the list keeps its place by key, so
     // it would land out of sight; follow it down when the person was already at the foot
-    val newestKey = rows.firstOrNull()?.key
+    // Like WhatsApp: someone reading further up stays where they are and a down arrow counts what's
+    // new; someone at the foot follows along; your own message always takes you down
+    val newestKey = rows.firstOrNull { it is Row.Msg }?.key
+    // The typing bubble at the foot: shown to those already there, without moving anyone else
+    LaunchedEffect(typingNames.isNotEmpty()) {
+        if (typingNames.isNotEmpty() && listState.firstVisibleItemIndex <= 1 && listState.firstVisibleItemScrollOffset < 80) listState.animateScrollToItem(0)
+    }
     var seenNewest by remember { mutableStateOf<String?>(null) }
+    var unseen by remember { mutableIntStateOf(0) }
+    val atFoot by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 80 } }
+    LaunchedEffect(atFoot) { if (atFoot) unseen = 0 }
     LaunchedEffect(newestKey) {
-        val added = seenNewest?.let { k -> rows.indexOfFirst { it.key == k } } ?: 0
-        if (seenNewest == null || (added >= 0 && listState.firstVisibleItemIndex <= added + 1)) listState.animateScrollToItem(0)
+        val before = seenNewest
         seenNewest = newestKey
+        if (before == null) return@LaunchedEffect listState.scrollToItem(0)
+        // How many rows came in under the one that was newest; the list keeps that one where it was
+        val added = rows.indexOfFirst { it.key == before }.takeIf { it >= 0 } ?: return@LaunchedEffect
+        if (added == 0) return@LaunchedEffect
+        val fresh = rows.take(added).filterIsInstance<Row.Msg>()
+        val wasAtFoot = listState.firstVisibleItemIndex <= added && listState.firstVisibleItemScrollOffset < 80
+        when {
+            fresh.any { it.m.from.id == me } -> listState.animateScrollToItem(0)
+            wasAtFoot -> listState.animateScrollToItem(0)
+            else -> unseen += fresh.size
+        }
     }
 
     val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
@@ -441,10 +462,11 @@ private fun ChatView(
             stringResource(R.string.soc_chat_banner), style = MaterialTheme.typography.labelSmall, color = hidara.fg2,
             modifier = Modifier.fillMaxWidth().background(hidara.bg1).padding(horizontal = PageGutter, vertical = 6.dp),
         )
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             state = listState,
             reverseLayout = true,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         ) {
             items(rows, key = { it.key }) { row ->
@@ -485,6 +507,14 @@ private fun ChatView(
                     }
                 }
             }
+        }
+            // Down to the newest, with how many came in while reading further up
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !atFoot && rows.isNotEmpty(),
+                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.7f),
+                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.7f),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 12.dp),
+            ) { JumpDown(unseen) { scope.launch { listState.animateScrollToItem(0); unseen = 0 } } }
         }
         // Composer: kept above the keyboard, and above the player bar when the keyboard is down
         Column(Modifier.fillMaxWidth().background(hidara.bg0).padding(bottom = bottom)) {
@@ -720,7 +750,8 @@ private fun Bubble(
                     }
                     if (m.kind !in KNOWN_KINDS) NeedsNewerVersion(mine)
                     m.voice?.let { VoiceBubble(it, m.id, mine) }
-                    if (m.body.isNotEmpty()) MentionText(m.body, mine, myHandle)
+                    m.attach?.let { AttachView(it, mine) }
+                    if (m.body.isNotEmpty()) MentionText(m.body, mine, myHandle, links = m.from.isHidara)
                     m.meta?.let { meta ->
                         val info = runCatching { org.json.JSONObject(meta) }.getOrNull()
                         if (info != null) Text(

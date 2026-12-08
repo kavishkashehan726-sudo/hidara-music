@@ -114,6 +114,15 @@ data class Quote(val id: String, val fromId: String, val fromName: String, val b
     }
 }
 
+/** A photo on a post from hidara: where it is, and its size when known (0 when not). */
+data class Pic(val url: String, val w: Int, val h: Int)
+
+/** A link's preview card on a post from hidara: made by the server when it was posted. */
+data class LinkCard(val url: String, val title: String, val desc: String, val site: String, val image: String?)
+
+/** What a post from hidara carries besides its words. */
+data class Attach(val images: List<Pic>, val link: LinkCard?)
+
 /** A voice message: its key on the server (or "file:" and a path while it's sending) and its length. */
 data class Voice(val key: String, val ms: Long)
 
@@ -135,6 +144,7 @@ data class ChatMessage(
     val mentionIds: Set<String> = emptySet(),
     val mentionAll: Boolean = false,
     val voice: Voice? = null,
+    val attach: Attach? = null,
 ) {
     val pending: Boolean get() = state == ChatEntity.SENDING
     val failed: Boolean get() = state == ChatEntity.FAILED
@@ -843,6 +853,7 @@ class Social(
             mentions = (m["mentions"] as? JsonObject)?.toString(),
             voiceKey = (m["voice"] as? JsonObject)?.text("key"),
             voiceMs = (m["voice"] as? JsonObject)?.long("ms") ?: 0,
+            attach = (m["attach"] as? JsonObject)?.toString(),
         )
     }
 
@@ -866,7 +877,22 @@ class Social(
         }.orEmpty(),
         mentionAll = e.mentions?.contains("\"all\":true") == true,
         voice = e.voiceKey?.let { Voice(it, e.voiceMs) },
+        attach = e.attach?.let { attachOf(it) },
     )
+
+    private fun attachOf(json: String): Attach? = runCatching {
+        val o = kotlinx.serialization.json.Json.parseToJsonElement(json) as JsonObject
+        val media = { key: String -> com.nimaa.hidara.data.cloud.CloudApi.BASE + "/v1/" + key }
+        val images = (o["images"] as? JsonArray).orEmpty().mapNotNull { x ->
+            val p = x as? JsonObject ?: return@mapNotNull null
+            Pic(media(p.text("key") ?: return@mapNotNull null), p.long("w")?.toInt() ?: 0, p.long("h")?.toInt() ?: 0)
+        }
+        val link = (o["link"] as? JsonObject)?.let { l ->
+            val url = l.text("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: return@let null
+            LinkCard(url, l.text("title").orEmpty(), l.text("desc").orEmpty(), l.text("site").orEmpty(), (l["image"] as? JsonObject)?.text("key")?.let(media))
+        }
+        if (images.isEmpty() && link == null) null else Attach(images, link)
+    }.getOrNull()
 
     private fun quoteJson(q: Quote): JsonObject = buildJsonObject {
         put("id", q.id)
