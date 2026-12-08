@@ -718,6 +718,7 @@ private fun Bubble(
                             Icon(painterResource(R.drawable.ph_play_fill), null, tint = if (mine) Color.White else hidara.accent, modifier = Modifier.size(20.dp))
                         }
                     }
+                    if (m.kind !in KNOWN_KINDS) NeedsNewerVersion(mine)
                     m.voice?.let { VoiceBubble(it, m.id, mine) }
                     if (m.body.isNotEmpty()) MentionText(m.body, mine, myHandle)
                     m.meta?.let { meta ->

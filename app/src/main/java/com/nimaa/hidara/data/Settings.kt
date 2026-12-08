@@ -65,6 +65,10 @@ data class Prefs(
     val lyricsRomanise: Boolean = false,
     val coverColors: Boolean = true,
     val pureBlack: Boolean = false,
+    /** "dark" (the default), "light", or "system" to follow the phone. */
+    val appearance: String = "dark",
+    /** The app's tint as ARGB; 0 keeps hidara's own orange. */
+    val accentColor: Int = 0,
     val ytmReportPlays: Boolean = true,
     val ytmCountElsewhere: Boolean = true,
     val ytmSyncLikes: Boolean = true,
@@ -123,6 +127,8 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         val lyricsRomanise = booleanPreferencesKey("lyrics_romanise")
         val coverColors = booleanPreferencesKey("cover_colors")
         val pureBlack = booleanPreferencesKey("pure_black")
+        val appearance = stringPreferencesKey("appearance")
+        val accentColor = androidx.datastore.preferences.core.intPreferencesKey("accent_color")
         val ytmReportPlays = booleanPreferencesKey("ytm_report_plays")
         val ytmCountElsewhere = booleanPreferencesKey("ytm_count_elsewhere")
         val ytmSyncLikes = booleanPreferencesKey("ytm_sync_likes")
@@ -163,6 +169,8 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             lyricsRomanise = p[K.lyricsRomanise] ?: d.lyricsRomanise,
             coverColors = p[K.coverColors] ?: d.coverColors,
             pureBlack = p[K.pureBlack] ?: d.pureBlack,
+            appearance = p[K.appearance] ?: d.appearance,
+            accentColor = p[K.accentColor] ?: d.accentColor,
             ytmReportPlays = p[K.ytmReportPlays] ?: d.ytmReportPlays,
             ytmCountElsewhere = p[K.ytmCountElsewhere] ?: d.ytmCountElsewhere,
             ytmSyncLikes = p[K.ytmSyncLikes] ?: d.ytmSyncLikes,
@@ -214,6 +222,8 @@ class Settings(private val context: Context, scope: CoroutineScope) {
                 p[K.lyricsRomanise] = next.lyricsRomanise
                 p[K.coverColors] = next.coverColors
                 p[K.pureBlack] = next.pureBlack
+                p[K.appearance] = next.appearance
+                p[K.accentColor] = next.accentColor
                 p[K.ytmReportPlays] = next.ytmReportPlays
                 p[K.ytmCountElsewhere] = next.ytmCountElsewhere
                 p[K.ytmSyncLikes] = next.ytmSyncLikes

@@ -5,6 +5,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.dp
@@ -28,10 +29,10 @@ object Motion {
     const val LONG = 520
 }
 
-/** hidara is dark only. */
+/** hidara is dark by default; the light appearance is the same layout on white. */
 @Composable
 fun HidaraTheme(colors: HidaraColors = HidaraColors(), content: @Composable () -> Unit) {
-    val scheme = darkColorScheme(
+    val scheme = (if (colors.isLight) lightColorScheme() else darkColorScheme()).copy(
         primary = colors.fg0,
         onPrimary = colors.bg0,
         secondary = colors.accent,

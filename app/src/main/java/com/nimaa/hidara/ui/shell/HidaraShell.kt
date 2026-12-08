@@ -141,6 +141,13 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
     val dock = remember { com.nimaa.hidara.ui.player.PlayerDock() }
     val playerOpen by remember { androidx.compose.runtime.derivedStateOf { sheet.target == 0f } }
     val playerShown by remember { androidx.compose.runtime.derivedStateOf { sheet.offset < 0.999f || sheet.target == 0f } }
+    // Light appearance: dark status bar icons on the pages, light ones over Now Playing's dark cover
+    val lightPages = com.nimaa.hidara.ui.theme.hidara.isLight
+    val view = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(lightPages, playerOpen) {
+        val window = (view.context as? android.app.Activity)?.window ?: return@LaunchedEffect
+        androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = lightPages && !playerOpen
+    }
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val entry by navController.currentBackStackEntryAsState()
     val route = entry?.destination?.route

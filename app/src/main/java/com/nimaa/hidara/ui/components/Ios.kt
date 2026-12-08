@@ -177,7 +177,7 @@ fun GlassButton(
     backdrop: GlassBackdrop? = null,
     size: Dp = 40.dp,
     iconSize: Dp = 20.dp,
-    tint: Color = Color.White,
+    tint: Color = com.nimaa.hidara.ui.theme.hidara.fg0,
 ) {
     Box(
         modifier

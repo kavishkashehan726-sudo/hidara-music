@@ -24,6 +24,16 @@
         "text": "A notification when a friend messages you, or when someone mentions you or replies to you in the community. The rest of the community stays quiet. Choose what notifies in Friends settings › Notifications."
       },
       {
+        "kind": "new",
+        "title": "Light mode and colours",
+        "text": "Settings › Appearance: Dark, Light, or the same as your phone, and seven colours for the buttons, links and the playing song. Now Playing keeps the colours of the cover."
+      },
+      {
+        "kind": "better",
+        "title": "Ready for what comes next",
+        "text": "A message using something from a newer hidara than yours says so, with a button to check for updates, so nothing just goes missing."
+      },
+      {
         "kind": "fixed",
         "title": "Gap under the message box",
         "text": "Scrolling a chat no longer shrinks the bar at the bottom and leaves an empty gap under the message box."

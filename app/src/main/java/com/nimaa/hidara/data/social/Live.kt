@@ -73,7 +73,7 @@ class Live(private val scope: CoroutineScope, http: OkHttpClient) {
             val opened = kotlinx.coroutines.CompletableDeferred<Boolean>()
             val closed = kotlinx.coroutines.CompletableDeferred<Unit>()
             val request = Request.Builder()
-                .url(CloudApi.BASE.replaceFirst("http", "ws") + "/v1/live?platform=android")
+                .url(CloudApi.BASE.replaceFirst("http", "ws") + "/v1/live?platform=android&v=" + CloudApi.CHAT_VERSION)
                 .header("Authorization", "Bearer $sessionToken")
                 .build()
             val ws = client.newWebSocket(request, object : WebSocketListener() {

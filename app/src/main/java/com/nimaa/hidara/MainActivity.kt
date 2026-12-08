@@ -9,6 +9,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.nimaa.hidara.ui.shell.HidaraShell
 import com.nimaa.hidara.ui.shell.Incoming
@@ -40,7 +42,20 @@ class MainActivity : ComponentActivity() {
         graph.updater.start()
         setContent {
             val prefs by graph.settings.prefs.collectAsState()
-            HidaraTheme(if (prefs.pureBlack) HidaraColors.PureBlack else HidaraColors()) {
+            // Dark (the default), light, or as the phone is; and the tint the person picked
+            val light = when (prefs.appearance) {
+                "light" -> true
+                "system" -> !androidx.compose.foundation.isSystemInDarkTheme()
+                else -> false
+            }
+            val accent = prefs.accentColor.takeIf { it != 0 }?.let { androidx.compose.ui.graphics.Color(it) }
+            val colors = remember(light, accent) { if (light) HidaraColors.light(accent) else HidaraColors.dark(accent) }
+            // Status and navigation bar icons: dark on the light pages
+            LaunchedEffect(light) {
+                val style = if (light) SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT) else SystemBarStyle.dark(Color.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            HidaraTheme(colors) {
                 HidaraShell()
             }
         }

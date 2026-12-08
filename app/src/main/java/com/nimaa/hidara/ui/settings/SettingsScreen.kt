@@ -1,5 +1,12 @@
 package com.nimaa.hidara.ui.settings
 
+import com.nimaa.hidara.ui.components.bounceClick
+import com.nimaa.hidara.ui.theme.HidaraColors
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.foundation.border
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -347,6 +354,23 @@ fun SettingsScreen() {
         }
 
         // Lyrics and look
+        item(key = "appearance") {
+            val appearanceTitle = stringResource(R.string.set_appearance)
+            val modes = listOf(
+                "dark" to stringResource(R.string.set_appearance_dark),
+                "light" to stringResource(R.string.set_appearance_light),
+                "system" to stringResource(R.string.set_appearance_system),
+            )
+            GroupedSection(header = appearanceTitle) {
+                GroupRow(
+                    appearanceTitle, icon = R.drawable.ph_palette_fill, iconColor = Tints.indigo,
+                    value = modes.firstOrNull { it.first == prefs.appearance }?.second, chevron = true,
+                    onClick = { choosing = appearanceTitle to modes.map { (v, label) -> Choice(label, prefs.appearance == v) { set { copy(appearance = v) } } } },
+                )
+                AccentRow(prefs.accentColor) { argb -> set { copy(accentColor = argb) } }
+            }
+            GroupGap()
+        }
         item(key = "look") {
             GroupedSection(header = stringResource(R.string.set_lyrics_and_look), footer = stringResource(R.string.set_lyrics_footer)) {
                 GroupRow(
@@ -587,3 +611,25 @@ fun LicensesScreen() {
     }
 }
 
+
+/** The app's tint: hidara's orange first, then the others; the chosen one is ringed. */
+@Composable
+private fun AccentRow(current: Int, onPick: (Int) -> Unit) {
+    val now = if (current == 0) HidaraColors.EMBER.toArgb() else current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(stringResource(R.string.set_accent), style = MaterialTheme.typography.bodyLarge, color = hidara.fg0)
+        Text(stringResource(R.string.set_accent_body), style = MaterialTheme.typography.bodySmall, color = hidara.fg2, modifier = Modifier.padding(top = 2.dp))
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for ((i, c) in HidaraColors.ACCENTS.withIndex()) {
+                val chosen = c.toArgb() == now
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape)
+                        .border(if (chosen) 2.dp else 0.dp, if (chosen) hidara.fg0 else Color.Transparent, CircleShape)
+                        .padding(if (chosen) 4.dp else 0.dp).clip(CircleShape).background(c)
+                        .semantics { contentDescription = "Colour ${i + 1}" + if (chosen) ", chosen" else "" }
+                        .bounceClick(scale = 0.9f) { onPick(if (i == 0) 0 else c.toArgb()) },
+                )
+            }
+        }
+    }
+}

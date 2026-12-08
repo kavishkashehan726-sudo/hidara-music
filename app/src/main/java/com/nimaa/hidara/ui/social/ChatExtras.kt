@@ -31,6 +31,8 @@ import com.nimaa.hidara.R
 import com.nimaa.hidara.data.social.Person
 import com.nimaa.hidara.ui.components.bounceClick
 import com.nimaa.hidara.ui.theme.hidara
+import com.nimaa.hidara.graph
+import kotlinx.coroutines.launch
 
 /** The reactions on offer, as on WhatsApp. */
 val REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
@@ -139,4 +141,32 @@ fun MicButton(onClick: () -> Unit) {
         painterResource(R.drawable.ph_microphone_fill), stringResource(R.string.soc_record_voice), tint = Color.White,
         modifier = Modifier.padding(start = 6.dp).size(46.dp).clip(CircleShape).background(hidara.accent).bounceClick(onClick = onClick).padding(12.dp),
     )
+}
+
+/** The kinds of message this version of hidara can show. A newer app may send others. */
+val KNOWN_KINDS = setOf("text", "song", "voice")
+
+/**
+ * In place of a message this version can't show (something added in a newer hidara), as
+ * WhatsApp does: say so, and offer to look for the update.
+ */
+@Composable
+fun NeedsNewerVersion(mine: Boolean) {
+    val graph = androidx.compose.ui.platform.LocalContext.current.graph
+    val nav = com.nimaa.hidara.ui.LocalNav.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    Column(Modifier.padding(vertical = 2.dp)) {
+        Text(
+            stringResource(R.string.soc_needs_update), style = MaterialTheme.typography.bodyMedium,
+            color = if (mine) Color.White else hidara.fg1,
+        )
+        Text(
+            stringResource(R.string.soc_check_updates), style = MaterialTheme.typography.labelLarge,
+            color = if (mine) Color.White else hidara.accent,
+            modifier = Modifier.padding(top = 4.dp).bounceClick(scale = 0.97f) {
+                scope.launch { runCatching { graph.updater.check() } }
+                nav.settings()
+            },
+        )
+    }
 }

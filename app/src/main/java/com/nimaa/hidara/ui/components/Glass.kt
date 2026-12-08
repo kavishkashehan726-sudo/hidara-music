@@ -109,9 +109,19 @@ data class GlassStyle(
         /** The top bar once a page scrolls under it. */
         val TopBar = GlassStyle(tint = Color(0xFF000000).copy(alpha = 0.50f), fallback = Color(0xF20A0A0A), blur = 30.dp, saturation = 1.8f, rim = false, sheen = 0f)
     }
+
+    /** The same glass for the light appearance: frosted white instead of smoked. */
+    fun light(): GlassStyle = copy(
+        tint = Color.White.copy(alpha = (tint.alpha + 0.3f).coerceAtMost(0.82f)),
+        fallback = Color(0xF2F7F7FA),
+        saturation = 1.4f,
+        sheen = 0f,
+    )
 }
 
 fun Modifier.glass(backdrop: GlassBackdrop?, shape: Shape, style: GlassStyle = GlassStyle.Bar, alpha: () -> Float = { 1f }): Modifier = composed {
+    @Suppress("NAME_SHADOWING")
+    val style = if (com.nimaa.hidara.ui.theme.LocalHidaraColors.current.isLight) remember(style) { style.light() } else style
     val blurLayer = rememberGraphicsLayer()
     var at by remember { mutableStateOf(Offset.Zero) }
     val blurs = backdrop != null && GlassSupported

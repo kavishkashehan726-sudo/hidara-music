@@ -159,6 +159,7 @@ class CloudApi(http: OkHttpClient) {
             val request = Request.Builder().url(BASE + path)
                 .method(method, payload ?: if (method == "GET") null else "".toRequestBody(JSON))
                 .apply { token?.let { header("Authorization", "Bearer $it") } }
+                .header("X-Hidara-Chat", CHAT_VERSION.toString())
                 .build()
             client.newCall(request).execute().use { response ->
                 val text = response.body.string()
@@ -184,6 +185,9 @@ class CloudApi(http: OkHttpClient) {
 
     companion object {
         val BASE: String = com.nimaa.hidara.BuildConfig.CLOUD_BASE
+
+        /** The chat features this app knows (2: voice messages, reactions, mentions); the server gives older apps what they can show. */
+        const val CHAT_VERSION = 2
         private val JSON = "application/json".toMediaType()
 
         fun parseProfile(user: JsonObject): Profile {
