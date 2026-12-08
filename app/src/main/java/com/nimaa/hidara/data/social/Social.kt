@@ -247,6 +247,7 @@ class Social(
                 sendNowPlaying(playing.value, isPlaying.value)
                 scope.launch { runCatching { refreshFriends() } }
                 scope.launch { runCatching { catchUp() } }
+                scope.launch { runCatching { catchUpReads() } }
                 scope.launch { runCatching { publishWrapped() } }
             }
             "presence" -> presenceOf(e)?.let { p -> _presence.value = _presence.value + (p.uid to p) }
@@ -288,6 +289,7 @@ class Social(
                 }
             }
             "deleted" -> me?.let { chat.delete(it, e.text("id") ?: return) }
+            "read" -> readElsewhere(e.text("conv") ?: return, e.long("at") ?: return)
             "react" -> me?.let { owner ->
                 val reactions = e["reactions"] as? JsonObject
                 chat.setReactions(owner, e.text("id") ?: return, reactions?.takeIf { it.isNotEmpty() }?.toString())
@@ -460,7 +462,29 @@ class Social(
 
     suspend fun markRead(conv: String) {
         val owner = me ?: return
-        chat.markRead(ChatReadEntity(owner, conv, System.currentTimeMillis() + 1))
+        // Past the newest message here, even when this phone's clock runs behind the server's
+        val at = maxOf(System.currentTimeMillis(), (chat.latest(owner, conv) ?: 0L) + 1)
+        chat.markRead(ChatReadEntity(owner, conv, at))
+        // The other devices on this account count it read too (at most every couple of seconds a chat)
+        if (at - (readSent[conv] ?: 0L) > 2_000) {
+            readSent[conv] = at
+            live.send(buildJsonObject { put("t", "read"); put("conv", conv); put("at", at) })
+        }
+    }
+
+    private val readSent = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Read on another device: counts here too, and its notification goes. */
+    private suspend fun readElsewhere(conv: String, at: Long) {
+        val owner = me ?: return
+        if (at > (chat.readAt(owner, conv) ?: 0L)) chat.markRead(ChatReadEntity(owner, conv, at))
+        if ((chat.latest(owner, conv) ?: 0L) < at) alerts.clear(conv)
+    }
+
+    /** How far every chat was read on the other devices, on connecting. */
+    private suspend fun catchUpReads() {
+        val reads = call("GET", "/v1/chat/reads")["reads"] as? JsonObject ?: return
+        for ((conv, value) in reads) (value as? JsonPrimitive)?.longOrNull?.let { readElsewhere(conv, it) }
     }
 
     /** Sends a message (text, a song, or both) to a friend ("dm:…") or a channel ("ch:…"). */

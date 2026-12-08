@@ -42,6 +42,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -131,11 +132,25 @@ class Updater(
     fun start() {
         if (!enabled || started) return
         started = true
-        val periodic = PeriodicWorkRequestBuilder<UpdateWorker>(12, TimeUnit.HOURS)
+        // Closed: every 15 minutes, the shortest Android allows (UPDATE replaces the old 12-hour one)
+        val periodic = PeriodicWorkRequestBuilder<UpdateWorker>(15, TimeUnit.MINUTES)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setInitialDelay(1, TimeUnit.HOURS)
+            .setInitialDelay(15, TimeUnit.MINUTES)
             .build()
-        WorkManager.getInstance(app).enqueueUniquePeriodicWork(WORK_PERIODIC, ExistingPeriodicWorkPolicy.KEEP, periodic)
+        WorkManager.getInstance(app).enqueueUniquePeriodicWork(WORK_PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, periodic)
+        // Open, or playing in the background: every 5 minutes, so a new version reaches people quickly
+        scope.launch {
+            settings.ready.first { it }
+            while (true) {
+                delay(CHECK_EVERY_MS)
+                runCatching {
+                    when {
+                        HidaraApp.visible.value -> foreground()
+                        PlaybackService.playing -> background()
+                    }
+                }
+            }
+        }
         // Opening hidara checks too, at most every few hours. Leaving it with an update
         // ready installs it a few quiet minutes later, as the desktop app does.
         scope.launch {
@@ -544,7 +559,7 @@ class Updater(
             "https://hidara-updates.drv0id.workers.dev/android.json",
             "https://github.com/FlinnZee/hidara-android/releases/latest/download/android.json",
         )
-        private const val CHECK_EVERY_MS = 4 * 60 * 60_000L
+        private const val CHECK_EVERY_MS = 5 * 60_000L
         private const val WORK_PERIODIC = "update-check"
         private const val WORK_SOON = "update-soon"
         private const val CHECKED_AT = "checked_at"

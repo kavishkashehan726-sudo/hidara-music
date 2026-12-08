@@ -112,6 +112,9 @@ interface ChatDao {
     @Upsert
     suspend fun markRead(read: ChatReadEntity)
 
+    @Query("SELECT readAt FROM chat_read WHERE owner = :owner AND conv = :conv")
+    suspend fun readAt(owner: String, conv: String): Long?
+
     @Query("SELECT * FROM chat WHERE owner = :owner AND state = 0 ORDER BY conv, at")
     suspend fun all(owner: String): List<ChatEntity>
 

@@ -1,5 +1,26 @@
 [
   {
+    "version": "0.13.1",
+    "date": "2026-12-08",
+    "items": [
+      {
+        "kind": "better",
+        "title": "Read on every device",
+        "text": "A chat you read on your phone counts as read on your PC too, and the other way round, so nothing shows as unread twice."
+      },
+      {
+        "kind": "better",
+        "title": "@all",
+        "text": "@all works like @everyone, for the hidara team to reach every member of the community at once."
+      },
+      {
+        "kind": "better",
+        "title": "Updates sooner",
+        "text": "hidara now looks for a new version every 5 minutes while it's open or playing, so updates reach you quickly."
+      }
+    ]
+  },
+  {
     "version": "0.13.0",
     "date": "2026-12-08",
     "items": [

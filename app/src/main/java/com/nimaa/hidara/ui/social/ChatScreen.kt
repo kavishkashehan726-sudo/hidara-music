@@ -491,7 +491,7 @@ private fun ChatView(
             refused?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = hidara.danger, modifier = Modifier.padding(horizontal = PageGutter, vertical = 4.dp)) }
             hint?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = hidara.fg2, modifier = Modifier.padding(horizontal = PageGutter, vertical = 4.dp)) }
             if (mentionQuery != null) MentionSuggestions(
-                suggestions, everyone = social.canMentionEveryone && "everyone".startsWith(mentionQuery),
+                suggestions, everyone = social.canMentionEveryone && ("everyone".startsWith(mentionQuery) || "all".startsWith(mentionQuery)),
             ) { handle ->
                 text = completeMention(text, handle)
                 caret = androidx.compose.ui.text.TextRange(text.length)

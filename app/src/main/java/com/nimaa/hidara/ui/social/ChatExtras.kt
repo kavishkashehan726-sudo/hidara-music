@@ -48,7 +48,7 @@ fun MentionText(body: String, mine: Boolean, myHandle: String?) {
         for (match in MENTION_WORD.findAll(body)) {
             val word = match.groups[2]!!
             append(body.substring(at, word.range.first))
-            val me = word.value.removePrefix("@") == myHandle || word.value == "@everyone"
+            val me = word.value.removePrefix("@") == myHandle || word.value == "@everyone" || word.value == "@all"
             withStyle(SpanStyle(color = if (mine) Color.White else hidara.accent, fontWeight = if (me) FontWeight.Bold else FontWeight.SemiBold, background = if (me && !mine) hidara.accent.copy(alpha = 0.16f) else Color.Unspecified)) {
                 append(word.value)
             }
