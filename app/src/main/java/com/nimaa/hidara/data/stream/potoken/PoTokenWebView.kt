@@ -118,6 +118,8 @@ class PoTokenWebView private constructor(
     /** A PO token for [identifier]: a video id for the player request, the visitor id for the stream addresses. */
     fun mint(identifier: String): CompletableFuture<String> {
         val result = CompletableFuture<String>()
+        // It goes into JavaScript as text: only the characters video and visitor ids use
+        if (!SAFE_ID.matches(identifier)) return result.apply { completeExceptionally(PoTokenException("unexpected identifier")) }
         // The same identifier already on its way: that answer will do for both
         waiting.putIfAbsent(identifier, result)?.let { return it }
         main(onFail = { waiting.remove(identifier)?.completeExceptionally(it) }) {
@@ -201,6 +203,7 @@ class PoTokenWebView private constructor(
         private const val GENERATE_IT_URL = "https://www.youtube.com/api/jnn/v1/GenerateIT"
         const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.3"
         private const val JS_INTERFACE = "PoTokenWebView"
+        private val SAFE_ID = Regex("^[A-Za-z0-9_%=.-]{1,200}$")
 
         private val io = Executors.newCachedThreadPool { r -> Thread(r, "hidara-potoken").apply { isDaemon = true } }
         private val mainHandler by lazy { Handler(Looper.getMainLooper()) }

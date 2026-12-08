@@ -35,6 +35,11 @@
       },
       {
         "kind": "fixed",
+        "title": "Songs on a VPN",
+        "text": "When YouTube walls off a VPN with its “confirm you’re not a bot” check, hidara now proves it’s a real player the way a browser does, and falls back to JioSaavn at any quality, so songs keep playing. Switching a VPN on or off mid-queue no longer breaks the next songs."
+      },
+      {
+        "kind": "fixed",
         "title": "Gap under the message box",
         "text": "Scrolling a chat no longer shrinks the bar at the bottom and leaves an empty gap under the message box."
       },
