@@ -181,11 +181,21 @@ class AppGraph(private val app: Application) {
     val downloads = Downloads(app, library)
     val ytm = YtmSync(scope, innerTube, music, account, library, settings)
     val player = PlayerConnection(app)
-    val updater = Updater(app, http, settings, scope)
+    /** The owner's switch (see AppHold): hidara can be turned off from the server. */
+    val hold = com.nimaa.hidara.data.hold.AppHold(app, http, scope)
+    val updater = Updater(app, http, settings, scope, onHold = hold::take)
     val mixes = Mixes(scope, music, db, settings)
     /** Friends, live presence, chat and the community. */
     val social = com.nimaa.hidara.data.social.Social(app, scope, cloud, cloudApi, player.current, player.isPlaying) {
         com.nimaa.hidara.ui.wrapped.wrappedShare(this)
+    }.also { it.onHold = hold::take }
+
+    init {
+        // Switched off: the music stops and stays stopped
+        scope.launch {
+            kotlinx.coroutines.flow.combine(hold.active, player.isPlaying) { held, on -> held != null && on }
+                .collect { stop -> if (stop) player.pause() }
+        }
     }
 
     /** Streamed audio already heard, so replays and seeking back cost no data. */

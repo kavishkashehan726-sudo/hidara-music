@@ -2,6 +2,7 @@ package com.nimaa.hidara.ui.social
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -79,8 +80,59 @@ fun FriendsScreen() {
             item { EmptyState(stringResource(R.string.soc_title), stringResource(R.string.soc_suspended), Modifier.padding(PageGutter)) }
         }
         me.handle == null -> HandleSetup()
-        else -> FriendsHome()
+        else -> {
+            FriendsHome()
+            FriendsWelcome()
+        }
     }
+}
+
+/**
+ * The first time someone opens Friends: a hello, and the few rules that keep it friendly.
+ * Spamming or bad words again and again take someone out of the community on its own.
+ */
+@Composable
+private fun FriendsWelcome() {
+    val context = LocalContext.current
+    val store = remember { context.getSharedPreferences("social", android.content.Context.MODE_PRIVATE) }
+    var open by remember { mutableStateOf(!store.getBoolean("welcomed", false)) }
+    if (!open) return
+    val close = {
+        store.edit().putBoolean("welcomed", true).apply()
+        open = false
+    }
+    val rules = listOf(
+        R.string.soc_rule_kind to R.string.soc_rule_kind_body,
+        R.string.soc_rule_clean to R.string.soc_rule_clean_body,
+        R.string.soc_rule_spam to R.string.soc_rule_spam_body,
+        R.string.soc_rule_safe to R.string.soc_rule_safe_body,
+        R.string.soc_rule_report to R.string.soc_rule_report_body,
+    )
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = close,
+        containerColor = hidara.bg1,
+        title = { Text(stringResource(R.string.soc_welcome_title), style = MaterialTheme.typography.headlineSmall) },
+        text = {
+            Column(
+                Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(stringResource(R.string.soc_welcome_body), style = MaterialTheme.typography.bodyMedium, color = hidara.fg1)
+                rules.forEach { (title, body) ->
+                    Column {
+                        Text(stringResource(title), style = MaterialTheme.typography.titleSmall, color = hidara.fg0)
+                        Text(stringResource(body), style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
+                    }
+                }
+                Text(stringResource(R.string.soc_welcome_foot), style = MaterialTheme.typography.bodySmall, color = hidara.fg2)
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = close) {
+                Text(stringResource(R.string.soc_welcome_ok), color = hidara.accent)
+            }
+        },
+    )
 }
 
 // ---------------------------------------------------------------- signed out

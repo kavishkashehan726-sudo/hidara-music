@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) Incoming.value = intent
         graph.updater.start()
+        if (!graph.updater.enabled) graph.hold.watchAlone()
         setContent {
             val prefs by graph.settings.prefs.collectAsState()
             // Dark (the default), light, or as the phone is; and the tint the person picked
@@ -55,8 +56,10 @@ class MainActivity : ComponentActivity() {
                 val style = if (light) SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT) else SystemBarStyle.dark(Color.TRANSPARENT)
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
+            val held by graph.hold.active.collectAsState()
             HidaraTheme(colors) {
-                HidaraShell()
+                val hold = held
+                if (hold != null) com.nimaa.hidara.ui.shell.HoldScreen(hold) else HidaraShell()
             }
         }
     }

@@ -166,6 +166,18 @@ class Social(
     /** This year's Wrapped, worked out on this phone, to share with friends; null when there's nothing yet. */
     private val wrappedNow: suspend () -> JsonObject?,
 ) {
+    private val heard = ArrayDeque<Long>()
+
+    /** A lively chat pouring in: heavy background work (remaking mixes) waits. */
+    fun busy(): Boolean = synchronized(heard) {
+        val now = System.currentTimeMillis()
+        while (heard.isNotEmpty() && now - heard.first() > 60_000) heard.removeFirst()
+        heard.size >= 15
+    }
+
+    /** The owner's switch, when the live connection brings it (see AppHold) */
+    var onHold: ((kotlinx.serialization.json.JsonElement?) -> Unit)? = null
+
     private val db = SocialDb.open(context)
     private val chat = db.chat()
     private val prefs = context.getSharedPreferences("social", Context.MODE_PRIVATE)
@@ -260,8 +272,9 @@ class Social(
                 scope.launch { runCatching { catchUpReads() } }
                 scope.launch { runCatching { publishWrapped() } }
             }
+            "hold" -> onHold?.invoke(e["hold"])
             "presence" -> presenceOf(e)?.let { p -> _presence.value = _presence.value + (p.uid to p) }
-            "msg" -> (e["msg"] as? JsonObject)?.let { m ->
+            "msg" -> (e["msg"] as? JsonObject)?.also { synchronized(heard) { if (heard.size < 200) heard.addLast(System.currentTimeMillis()) } }?.let { m ->
                 store(m)?.let { entity -> me?.let { alerts.consider(listOf(entity), it) } }
                 // Whoever just sent stops showing as typing
                 val from = (m["from"] as? JsonObject)?.text("id")

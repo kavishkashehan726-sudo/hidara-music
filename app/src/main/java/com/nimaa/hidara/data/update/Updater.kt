@@ -106,6 +106,8 @@ class Updater(
     private val http: OkHttpClient,
     private val settings: Settings,
     private val scope: CoroutineScope,
+    /** The owner's switch, which the feed carries (see AppHold) */
+    private val onHold: (kotlinx.serialization.json.JsonElement?) -> Unit = {},
 ) {
     val enabled = BuildConfig.SELF_UPDATE && !BuildConfig.STAGING
 
@@ -223,6 +225,7 @@ class Updater(
                         response.body.string()
                     }
                 } ?: continue
+                runCatching { (Json.parseToJsonElement(text) as JsonObject)["hold"] }.getOrNull()?.let(onHold)
                 val release = parse(text, feed)
                 _checkedAt.value = System.currentTimeMillis().also {
                     store.edit {

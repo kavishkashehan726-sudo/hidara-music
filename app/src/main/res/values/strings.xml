@@ -372,6 +372,23 @@
     <!-- Updates (website APK) -->
     <string name="channel_updates">Updates</string>
     <string name="channel_private_messages">Private messages</string>
+    <string name="channel_from_hidara">From hidara</string>
+    <string name="soc_welcome_title">Welcome to friends on hidara</string>
+    <string name="soc_welcome_body">See what your friends are playing, chat, share songs and hang out in the community. A few things keep it good for everyone:</string>
+    <string name="soc_rule_kind">Be kind</string>
+    <string name="soc_rule_kind_body">Talk to people the way you\'d want them to talk to you. No insults, threats or hate.</string>
+    <string name="soc_rule_clean">Keep it clean</string>
+    <string name="soc_rule_clean_body">No bad words or anything sexual. Words on hidara\'s list are hidden, and some stop a message.</string>
+    <string name="soc_rule_spam">No spam</string>
+    <string name="soc_rule_spam_body">No floods of messages, ads or the same thing over and over. One song a minute.</string>
+    <string name="soc_rule_safe">Keep yourself safe</string>
+    <string name="soc_rule_safe_body">Don\'t share your number, address or passwords. hidara will never ask for them.</string>
+    <string name="soc_rule_report">Report, don\'t fight</string>
+    <string name="soc_rule_report_body">If someone is bothering you, report or block them from their profile.</string>
+    <string name="soc_welcome_foot">Spamming or using bad words again and again takes you out of the community on its own.</string>
+    <string name="soc_welcome_ok">Got it</string>
+    <string name="soc_song_wait">You can share another song in %1$d s.</string>
+    <string name="hold_back_around">Back around %1$s</string>
     <string name="channel_mentions">Mentions in the community</string>
     <string name="set_updates">Updates</string>
     <string name="scrobble_header">Scrobbling</string>

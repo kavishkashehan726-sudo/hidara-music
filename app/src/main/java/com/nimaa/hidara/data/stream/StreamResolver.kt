@@ -444,6 +444,9 @@ class StreamResolver(
             fallBack()?.let { return it }
             throw BotCheckException(signedIn, onVpn())
         }
+        // Not a bot check, but nothing from YouTube served (a slow or filtering tunnel, like V2Ray's,
+        // refusing or timing out its addresses): JioSaavn, before giving up
+        fallBack()?.let { return it }
         throw StreamUnavailableException("Couldn't get this song from YouTube: ${last?.message}", last)
     }
 

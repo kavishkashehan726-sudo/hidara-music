@@ -338,6 +338,7 @@ class PlaybackService : MediaSessionService() {
             }
             finishListen()
             listening = mediaItem?.let(MediaItems::toSong)
+            if (mediaItem != null) graph.mixes.whilePlaying(goodConnection(), graph.social.busy())
             heardMs = 0
             startPosition = player.currentPosition
             PlayerHub.problem.value = null
@@ -376,6 +377,11 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            // Switched off from the server: nothing plays, not from the notification or a headset either
+            if (isPlaying && graph.hold.active.value != null) {
+                player.pause()
+                return
+            }
             playing = isPlaying
             if (isPlaying) listening?.let(graph.scrobbler::nowPlaying)
             if (!isPlaying) saveQueue() else preloader.refresh()
@@ -785,6 +791,13 @@ class PlaybackService : MediaSessionService() {
         }
         graph.scrobbler.scrobble(song, heard)
     }
+
+    /** A connection that really reaches the internet, for background work like remaking mixes. */
+    private fun goodConnection(): Boolean = runCatching {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(false)
 
     /** Keep a few songs ahead of the end of the queue, in the spirit of what's playing. */
     private fun topUpAutoplay() {

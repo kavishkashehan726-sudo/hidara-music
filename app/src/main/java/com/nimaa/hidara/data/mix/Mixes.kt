@@ -84,11 +84,32 @@ class Mixes(
 
     fun get(id: String): Mix? = _mixes.value.firstOrNull { it.id == id }
 
-    /** Home opened: show the saved mixes, and remake them once a day. */
+    /**
+     * Home opened: show the saved mixes. They're only made here the very first time (or when
+     * asked to); the daily remake waits for a quiet moment while music plays ([whilePlaying]),
+     * so opening hidara never has to wait for it.
+     */
     fun refreshIfStale(force: Boolean = false) {
         scope.launch {
             load()
-            if (force || builtDay != today() || _mixes.value.isEmpty()) rebuild()
+            if (force || _mixes.value.isEmpty()) rebuild()
+        }
+    }
+
+    private val startedAt = System.currentTimeMillis()
+    private var songsSinceBuild = 0
+
+    /**
+     * A new song started. When the mixes are a day old, or enough has been listened to since
+     * they were made, they're remade now: hidara has been open a while, the connection is good
+     * and nothing busy (a lively chat) is going on.
+     */
+    fun whilePlaying(goodConnection: Boolean, busy: Boolean) {
+        songsSinceBuild++
+        if (System.currentTimeMillis() - startedAt < QUIET_AFTER_START_MS || !goodConnection || busy || _building.value) return
+        scope.launch {
+            load()
+            if (builtDay != today() || songsSinceBuild >= REBUILD_AFTER_SONGS) rebuild()
         }
     }
 
@@ -136,6 +157,7 @@ class Mixes(
                     mix.id to (mix.songs.map { it.id } + recent[mix.id].orEmpty()).distinct().take(MIX_SIZE * 2)
                 }
                 builtDay = today()
+                songsSinceBuild = 0
                 if (made.isNotEmpty()) _mixes.value = made
                 save()
             }
@@ -208,7 +230,12 @@ class Mixes(
                         ?.let { radio(null, it.playlistId, it.params)?.first }
                         .orEmpty()
                     val familiar = rotate(songs.filter { it.id != seed.id }, day).take(FAMILIAR)
-                    val fresh = (first.first + discover).filter { s -> songs.none { it.id == s.id } }
+                    // One radio is about 25 songs: a second seed fills the mix to about 30
+                    val second = if (first.first.size + discover.size < MIX_SIZE) {
+                        seeds.getOrNull(((day + i + 1) % seeds.size).toInt())?.takeIf { it.id != seed.id }
+                            ?.let { radio(it.id, null, null)?.first }.orEmpty()
+                    } else emptyList()
+                    val fresh = (first.first + discover + second).filter { s -> songs.none { it.id == s.id } }
                     val list = blend(listOf(seed) + familiar, fresh, previous(id))
                     if (list.size < 10) return@async null
                     Mix(id, MixKind.Daily, "Daily Mix ${i + 1}", artistLine(list), list) to first.second
@@ -366,6 +393,9 @@ class Mixes(
         private const val KEY_MIXES = "mixes"
         private const val KEY_CUSTOM = "mix_custom"
         private const val MIX_SIZE = 30
+        /** Mixes are remade while music plays, never in hidara's first minutes */
+        private const val QUIET_AFTER_START_MS = 4 * 60_000L
+        private const val REBUILD_AFTER_SONGS = 40
         private const val FAMILIAR = 6
         private const val DAILY_MIXES = 4
         private const val MAX_MOODS = 8

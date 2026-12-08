@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.15.0",
+    "date": "2026-12-09",
+    "items": [
+      {
+        "kind": "fixed",
+        "title": "Songs on V2Ray and other tunnels",
+        "text": "When YouTube won't serve a song over a slow or filtering tunnel (V2Ray and similar apps), hidara now finds it elsewhere instead of stopping."
+      },
+      {
+        "kind": "better",
+        "title": "Fuller mixes, quicker start",
+        "text": "Daily mixes hold about 30 songs, and they're remade while you listen instead of when hidara opens, so Home is ready at once."
+      }
+    ]
+  },
+  {
     "version": "0.14.0",
     "date": "2026-12-08",
     "items": [

@@ -544,8 +544,12 @@ private fun ChatView(
                         painterResource(R.drawable.ph_music_notes_fill), stringResource(R.string.soc_share_song), tint = hidara.fg1,
                         modifier = Modifier.size(46.dp).clip(CircleShape).bounceClick {
                             val song = playing?.takeIf { !it.isLocalFile }
+                            // One song a minute, in any chat (the server holds everyone to it too)
+                            val wait = ((SongGap.sentAt + SongGap.GAP_MS - System.currentTimeMillis()) / 1000).toInt()
                             if (song == null) scope.launch { toast.showSnackbar(nothingPlaying) }
+                            else if (wait > 0) scope.launch { toast.showSnackbar(context.getString(R.string.soc_song_wait, wait)) }
                             else {
+                                SongGap.sentAt = System.currentTimeMillis()
                                 val quote = replying
                                 replying = null
                                 scope.launch { social.send(conv, text, song, quote); text = "" }
@@ -895,4 +899,10 @@ private fun TypingBubble(names: List<String>) {
         HSpace(10.dp)
         Text(line, style = MaterialTheme.typography.labelMedium, color = hidara.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** When this phone last shared a song in a chat: one a minute, in any chat. */
+internal object SongGap {
+    const val GAP_MS = 60_000L
+    var sentAt = 0L
 }
