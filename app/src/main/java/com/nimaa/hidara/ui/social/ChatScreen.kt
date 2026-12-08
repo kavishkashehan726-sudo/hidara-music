@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,10 +42,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,8 +63,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nimaa.hidara.R
+import com.nimaa.hidara.data.social.Channel
 import com.nimaa.hidara.data.social.ChatMessage
 import com.nimaa.hidara.data.social.Person
+import com.nimaa.hidara.data.social.Social
 import com.nimaa.hidara.graph
 import com.nimaa.hidara.ui.LocalNav
 import com.nimaa.hidara.ui.components.Cover
@@ -96,7 +102,7 @@ fun DirectChatScreen(friendId: String) {
             now = System.currentTimeMillis()
         }
     }
-    val isTyping = (typing[friendId] ?: 0) > now - 5_000
+    val isTyping = (typing[friendId] ?: 0) > now - Social.TYPING_MS
     val subtitle = when {
         isTyping -> stringResource(R.string.soc_typing)
         live?.online == true && live.song != null && live.playing -> "♫ " + live.song.title
@@ -113,30 +119,104 @@ fun DirectChatScreen(friendId: String) {
         channel = false,
         readOnly = friends != null && entry == null,
         onTyping = { social.typingTo(friendId) },
+        subtitleAccent = isTyping,
     )
 }
 
-/** One of the community's channels. */
+/** The community's channels: one open, the rest a tap away in the strip under the title. */
 @Composable
 fun ChannelScreen(channelId: String) {
     val graph = LocalContext.current.graph
     val social = graph.social
+    val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val community by social.community.collectAsState()
+    val unread by social.unread.collectAsState(emptyMap())
+    val typingMap by social.channelTyping.collectAsState()
     LaunchedEffect(Unit) { if (community == null) runCatching { social.refreshCommunity() } }
-    val channel = community?.channels?.firstOrNull { it.id == channelId }
-    ChatView(
-        conv = "ch:$channelId",
-        title = "#" + (channel?.name ?: channelId),
-        subtitle = channel?.topic,
-        avatar = null,
-        online = false,
-        channel = true,
-        readOnly = channel?.readOnly == true || community?.member == false,
-        readOnlyText = if (community?.member == false) stringResource(R.string.soc_community_join) else stringResource(R.string.soc_readonly),
-        onReadOnlyClick = if (community?.member == false) ({ scope.launch { runCatching { social.joinCommunity() } } }) else null,
-        hint = if (channelId == "bug-reports") stringResource(R.string.soc_chat_bug_hint) else null,
+    var current by rememberSaveable(channelId) { mutableStateOf(channelId) }
+    val strip = rememberLazyListState()
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val member = community?.member == true
+    val channel = community?.channels?.firstOrNull { it.id == current }
+    val typists = typingMap[current].orEmpty().filter { now - it.at < Social.TYPING_MS }
+    val typingText = when (typists.size) {
+        0 -> null
+        1 -> stringResource(R.string.soc_typing_one, typists[0].name)
+        2 -> stringResource(R.string.soc_typing_two, typists[0].name, typists[1].name)
+        else -> stringResource(R.string.soc_typing_many)
+    }
+    key(current) {
+        ChatView(
+            conv = "ch:$current",
+            title = "#" + (channel?.name ?: current),
+            subtitle = typingText ?: channel?.topic?.ifBlank { null },
+            subtitleAccent = typingText != null,
+            avatar = null,
+            online = false,
+            channel = true,
+            readOnly = channel?.readOnly == true || community?.member == false,
+            readOnlyText = if (community?.member == false) stringResource(R.string.soc_community_join) else stringResource(R.string.soc_readonly),
+            onReadOnlyClick = if (community?.member == false) ({ scope.launch { runCatching { social.joinCommunity() } } }) else null,
+            hint = if (current == "bug-reports") stringResource(R.string.soc_chat_bug_hint) else null,
+            onTyping = if (member && channel?.readOnly != true) ({ social.typingIn(current) }) else null,
+            actions = {
+                if (member) HeaderIcon(R.drawable.ph_users_three, stringResource(R.string.soc_members)) { nav.members() }
+                HeaderIcon(R.drawable.ph_info, stringResource(R.string.soc_community_info)) { nav.communityInfo() }
+            },
+            strip = { ChannelStrip(community?.channels.orEmpty(), current, if (member) unread else emptyMap(), strip) { current = it } },
+        )
+    }
+}
+
+@Composable
+private fun HeaderIcon(icon: Int, label: String, onClick: () -> Unit) {
+    Icon(
+        painterResource(icon), label, tint = hidara.fg1,
+        modifier = Modifier.size(42.dp).clip(CircleShape).bounceClick(onClick = onClick).padding(10.dp),
     )
+}
+
+/** Every channel as a pill; the open one filled, ones with news marked with a dot. */
+@Composable
+private fun ChannelStrip(channels: List<Channel>, current: String, unread: Map<String, Int>, state: LazyListState, onPick: (String) -> Unit) {
+    if (channels.isEmpty()) return
+    LaunchedEffect(current, channels.size) {
+        val i = channels.indexOfFirst { it.id == current }
+        if (i >= 0) state.animateScrollToItem(maxOf(0, i - 1))
+    }
+    LazyRow(
+        state = state,
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+    ) {
+        items(channels, key = { it.id }) { ch ->
+            val selected = ch.id == current
+            val (icon, color) = channelLook(ch)
+            val news = !selected && (unread["ch:" + ch.id] ?: 0) > 0
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(if (selected) hidara.accent else hidara.bg1)
+                    .bounceClick(scale = 0.96f) { onPick(ch.id) }
+                    .padding(start = 11.dp, end = 13.dp, top = 7.dp, bottom = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(icon), null, tint = if (selected) Color.White else color, modifier = Modifier.size(15.dp))
+                HSpace(6.dp)
+                Text(ch.name, style = MaterialTheme.typography.labelLarge, color = if (selected) Color.White else hidara.fg0, maxLines = 1)
+                if (news) {
+                    HSpace(6.dp)
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(hidara.accent))
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -153,6 +233,9 @@ private fun ChatView(
     onReadOnlyClick: (() -> Unit)? = null,
     hint: String? = null,
     onTyping: (() -> Unit)? = null,
+    subtitleAccent: Boolean = false,
+    actions: @Composable () -> Unit = {},
+    strip: (@Composable () -> Unit)? = null,
 ) {
     val graph = LocalContext.current.graph
     val social = graph.social
@@ -216,9 +299,20 @@ private fun ChatView(
             }
             Column(Modifier.weight(1f).then(if (avatar != null) Modifier.bounceClick(scale = 0.99f) { nav.person(avatar.id) } else Modifier)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = hidara.fg0, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (online) OnlineGreen else hidara.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                subtitle?.let {
+                    Text(
+                        it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = when {
+                            subtitleAccent -> hidara.accent
+                            online -> OnlineGreen
+                            else -> hidara.fg2
+                        },
+                    )
+                }
             }
+            actions()
         }
+        strip?.invoke()
         Text(
             stringResource(R.string.soc_chat_banner), style = MaterialTheme.typography.labelSmall, color = hidara.fg2,
             modifier = Modifier.fillMaxWidth().background(hidara.bg1).padding(horizontal = PageGutter, vertical = 6.dp),

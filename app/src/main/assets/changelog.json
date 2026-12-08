@@ -4,6 +4,16 @@
     "date": "2026-12-08",
     "items": [
       {
+        "kind": "new",
+        "title": "Typing in the community",
+        "text": "See who's typing in a community channel, like “Maya is typing…”, and everyone there sees when you are."
+      },
+      {
+        "kind": "better",
+        "title": "Straight into #general",
+        "text": "Opening the community takes you right into #general. Every channel sits in a row along the top, so switching is one tap. Members and community info are in the corner."
+      },
+      {
         "kind": "fixed",
         "title": "Chat history",
         "text": "Opening a community channel or a chat now always shows the messages from before, even when new ones arrived first, so a chat you had on your PC shows up here too."

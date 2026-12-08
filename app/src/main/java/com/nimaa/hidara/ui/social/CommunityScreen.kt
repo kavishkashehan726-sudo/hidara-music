@@ -63,15 +63,22 @@ private val Blue = Color(0xFF0A84FF)
 private val Green = Color(0xFF30D158)
 private val Purple = Color(0xFFBF5AF2)
 
-/** The hidara community: join or leave, its channels, and who's in it. */
+/**
+ * The hidara community. Members land straight in #general and switch channels from there;
+ * [info] is the page about it: join or leave, every channel, and who's in it.
+ */
 @Composable
-fun CommunityScreen() {
+fun CommunityScreen(info: Boolean = false) {
     val graph = LocalContext.current.graph
     val nav = LocalNav.current
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
     val social = graph.social
     val community by social.community.collectAsState()
+    if (!info && community?.member == true) {
+        ChannelScreen("general")
+        return
+    }
     val unread by social.unread.collectAsState(emptyMap())
     val offline = stringResource(R.string.acc_offline)
     var leaving by remember { mutableStateOf(false) }
@@ -115,14 +122,7 @@ fun CommunityScreen() {
             item(key = "channels") {
                 GroupedSection(header = stringResource(R.string.soc_channels)) {
                     c.channels.forEachIndexed { i, ch ->
-                        val (icon, color) = when (ch.id) {
-                            "announcements" -> R.drawable.ph_megaphone_fill to Gold
-                            "help" -> R.drawable.ph_question_fill to Blue
-                            "bug-reports" -> R.drawable.ph_bug_fill to hidara.danger
-                            "feature-requests" -> R.drawable.ph_lightbulb_fill to Gold
-                            "music" -> R.drawable.ph_music_notes_fill to Purple
-                            else -> (if (ch.readOnly) R.drawable.ph_megaphone_fill else R.drawable.ph_hash_fill) to Green
-                        }
+                        val (icon, color) = channelLook(ch)
                         val count = unread["ch:" + ch.id] ?: 0
                         GroupRow(
                             ch.name, icon = icon, iconColor = color, subtitle = ch.topic.ifBlank { null }, chevron = true, divider = i < c.channels.lastIndex,
@@ -152,6 +152,17 @@ fun CommunityScreen() {
     if (leaving) ConfirmDialog(stringResource(R.string.soc_community_leave), stringResource(R.string.soc_community_body), stringResource(R.string.soc_community_leave), onDismiss = { leaving = false }) {
         act { social.leaveCommunity() }
     }
+}
+
+/** A channel's icon and its colour, the same in the list and in the strip. */
+@Composable
+internal fun channelLook(ch: com.nimaa.hidara.data.social.Channel): Pair<Int, Color> = when (ch.id) {
+    "announcements" -> R.drawable.ph_megaphone_fill to Gold
+    "help" -> R.drawable.ph_question_fill to Blue
+    "bug-reports" -> R.drawable.ph_bug_fill to hidara.danger
+    "feature-requests" -> R.drawable.ph_lightbulb_fill to Gold
+    "music" -> R.drawable.ph_music_notes_fill to Purple
+    else -> (if (ch.readOnly) R.drawable.ph_megaphone_fill else R.drawable.ph_hash_fill) to Green
 }
 
 /** Everyone in the community, searchable, with who's online. */

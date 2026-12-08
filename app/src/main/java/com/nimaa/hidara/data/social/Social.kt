@@ -153,6 +153,13 @@ class Social(
     private val _typing = MutableStateFlow<Map<String, Long>>(emptyMap())
     val typing: StateFlow<Map<String, Long>> = _typing.asStateFlow()
 
+    /** Who's typing in a community channel, and when they last did. */
+    data class Typist(val id: String, val name: String, val at: Long)
+
+    private val _channelTyping = MutableStateFlow<Map<String, List<Typist>>>(emptyMap())
+    /** Channel id to the people typing in it. Each entry goes stale after a few seconds; readers check [Typist.at]. */
+    val channelTyping: StateFlow<Map<String, List<Typist>>> = _channelTyping.asStateFlow()
+
     private val _online = MutableStateFlow<Set<String>>(emptySet())
     /** Who among the people asked about with [askWhoIsOnline] is online. */
     val online: StateFlow<Set<String>> = _online.asStateFlow()
@@ -217,7 +224,20 @@ class Social(
                 scope.launch { runCatching { publishWrapped() } }
             }
             "presence" -> presenceOf(e)?.let { p -> _presence.value = _presence.value + (p.uid to p) }
-            "msg" -> (e["msg"] as? JsonObject)?.let { store(it) }
+            "msg" -> (e["msg"] as? JsonObject)?.let { m ->
+                store(m)
+                // Whoever just sent stops showing as typing
+                val from = (m["from"] as? JsonObject)?.text("id")
+                val conv = m.text("conv")
+                if (from != null && conv != null) {
+                    if (conv.startsWith("ch:")) {
+                        val id = conv.removePrefix("ch:")
+                        _channelTyping.value[id]?.let { list -> _channelTyping.value = _channelTyping.value + (id to list.filter { it.id != from }) }
+                    } else {
+                        _typing.value = _typing.value - from
+                    }
+                }
+            }
             "ack" -> {
                 val cid = e.text("cid")
                 val owner = me ?: return
@@ -243,6 +263,14 @@ class Social(
             }
             "deleted" -> me?.let { chat.delete(it, e.text("id") ?: return) }
             "typing" -> e.text("from")?.let { _typing.value = _typing.value + (it to System.currentTimeMillis()) }
+            "chtyping" -> {
+                val channel = e.text("channel") ?: return
+                val from = e.text("from") ?: return
+                if (from == me) return
+                val now = System.currentTimeMillis()
+                val list = _channelTyping.value[channel].orEmpty().filter { it.id != from && now - it.at < TYPING_MS }
+                _channelTyping.value = _channelTyping.value + (channel to (list + Typist(from, e.text("name") ?: "Someone", now)))
+            }
             "who" -> _online.value = e["online"].array().mapNotNull { (it as? JsonPrimitive)?.content }.toSet()
             "friends" -> {
                 val event = e["event"] as? JsonObject
@@ -282,6 +310,11 @@ class Social(
 
     fun typingTo(friend: String) {
         live.send(buildJsonObject { put("t", "typing"); put("to", friend) })
+    }
+
+    /** Tells a community channel this person is typing. */
+    fun typingIn(channel: String) {
+        live.send(buildJsonObject { put("t", "typing"); put("channel", channel) })
     }
 
     // ------------------------------------------------------------ server calls
@@ -680,6 +713,8 @@ class Social(
 
     companion object {
         const val LOCAL = "local:"
+        /** How long "typing…" shows after the last sign of it. */
+        const val TYPING_MS = 6_000L
         private const val SEP = "\u001F"
 
         fun songJson(song: Song): JsonObject = buildJsonObject {

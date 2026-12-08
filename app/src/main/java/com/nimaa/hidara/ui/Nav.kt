@@ -35,6 +35,7 @@ class Nav(private val controller: NavHostController, private val onOpenPlayer: (
     fun channel(id: String) = controller.navigate("channel/$id")
     fun community() = controller.navigate("community")
     fun members() = controller.navigate("members")
+    fun communityInfo() = controller.navigate("community-info")
     fun findPeople() = controller.navigate("find-people")
     fun socialSettings() = controller.navigate("social-settings")
     fun libraryShelf(name: String) = controller.navigate("library/$name")

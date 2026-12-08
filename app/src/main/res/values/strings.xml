@@ -728,6 +728,10 @@
     <string name="soc_share_song">Share what\'s playing</string>
     <string name="soc_nothing_playing">Play a song first to share it.</string>
     <string name="soc_typing">typing…</string>
+    <string name="soc_typing_one">%1$s is typing…</string>
+    <string name="soc_typing_two">%1$s and %2$s are typing…</string>
+    <string name="soc_typing_many">Several people are typing…</string>
+    <string name="soc_community_info">Community info</string>
     <string name="soc_sending">Sending…</string>
     <string name="soc_failed_retry">Not sent. Tap to try again.</string>
     <string name="soc_unsend">Unsend</string>

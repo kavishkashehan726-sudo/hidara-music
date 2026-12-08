@@ -319,6 +319,7 @@ fun HidaraShell(navController: NavHostController = rememberNavController()) {
                         composable("chat/{id}") { com.nimaa.hidara.ui.social.DirectChatScreen(it.arguments?.getString("id").orEmpty()) }
                         composable("channel/{id}") { com.nimaa.hidara.ui.social.ChannelScreen(it.arguments?.getString("id").orEmpty()) }
                         composable("community") { com.nimaa.hidara.ui.social.CommunityScreen() }
+                        composable("community-info") { com.nimaa.hidara.ui.social.CommunityScreen(info = true) }
                         composable("members") { com.nimaa.hidara.ui.social.MembersScreen() }
                         composable("find-people") { com.nimaa.hidara.ui.social.FindPeopleScreen() }
                         composable("social-settings") { com.nimaa.hidara.ui.social.SocialSettingsScreen() }
