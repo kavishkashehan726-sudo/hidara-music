@@ -28,7 +28,13 @@ object Lrc {
     private val OFFSET_TAG = Regex("""^\[offset:\s*([+-]?\d+)\s*]""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
     private val CJK = Regex("[぀-ヿ㐀-鿿가-힯]")
     private val VOWELS = Regex("[aeiouyàáâäãåèéêëìíîïòóôöõùúûüýÿæœ]+")
-    private const val SYLLABLE_MS = 340.0
+    private const val CYRILLIC_VOWELS = "аеёиоуыэюяіїєў"
+
+    /** The slowest a line-timed word is swept, per syllable: a slow ballad's pace. */
+    private const val SLOW_SYLLABLE_MS = 500.0
+
+    /** Left at the end of a line before the next: the breath between them. */
+    private const val TAIL_MS = 250.0
 
     private fun toMs(min: String, sec: String): Long =
         (min.toLong() * 60_000 + sec.replace(':', '.').toDouble() * 1000).toLong()
@@ -39,17 +45,42 @@ object Lrc {
         if (clean.isEmpty()) return 0
         if (CJK.containsMatchIn(clean)) return clean.length
         val groups = VOWELS.findAll(clean).count()
+        if (groups == 0 && clean.any { it.code > 0x24F }) return otherScript(word)
         val silentE = if (clean.length > 2 && clean.endsWith('e') && !Regex("[aeiouy]e$").containsMatchIn(clean)) 1 else 0
         return maxOf(1, groups - silentE)
     }
 
+    /**
+     * Scripts without Latin vowels (Sinhala, Tamil, Devanagari, Thai, Cyrillic, Arabic...): each
+     * base letter starts roughly a syllable, and the vowel signs and viramas that hang off it
+     * (combining marks) don't. Counted as one, a long Sinhala word would be swept in a blink.
+     */
+    private fun otherScript(word: String): Int {
+        var count = 0
+        for (c in word) {
+            if (!c.isLetter()) continue
+            val type = Character.getType(c)
+            if (type == Character.NON_SPACING_MARK.toInt() || type == Character.COMBINING_SPACING_MARK.toInt()) continue
+            if (c.code in 0x400..0x4FF && c.lowercaseChar() !in CYRILLIC_VOWELS) continue
+            count++
+        }
+        return maxOf(1, count)
+    }
+
+    /**
+     * Words for a line that's only timed as a whole, spread over the time it has. Singers stretch
+     * a line to fill its bar, so when the next line follows close behind the words fill almost all
+     * of the gap; only when a long gap follows (a solo, a break) do they go at a slow sung pace and
+     * then wait, rather than crawl across the instrumental.
+     */
     fun interpolate(text: String, start: Long, end: Long): List<LyricWord> {
         val tokens = text.split(Regex("\\s+")).filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
         val weights = tokens.map { syllables(it) + 0.35 }
         val total = weights.sum()
-        // Don't smear a short line across a long instrumental gap that follows it
-        val span = maxOf(200.0, minOf((end - start).toDouble(), maxOf(1100.0, total * SYLLABLE_MS)))
+        val available = (end - start).toDouble()
+        val slowest = maxOf(1100.0, total * SLOW_SYLLABLE_MS)
+        val span = maxOf(200.0, if (available <= slowest + TAIL_MS) available - minOf(TAIL_MS, available * 0.1) else slowest)
         var cursor = start.toDouble()
         return tokens.mapIndexed { i, token ->
             val duration = span * weights[i] / total
