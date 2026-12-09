@@ -16,6 +16,8 @@ import com.nimaa.hidara.data.db.SongEntity
 import com.nimaa.hidara.data.model.Song
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -412,6 +414,25 @@ class Social(
         }
 
     suspend fun profile(id: String): PublicProfile = profileOf(call("GET", "/v1/users/$id")["profile"] as JsonObject)
+
+    /** People already seen on this phone, by id: who reacted is shown by name without asking each time. */
+    private val known = java.util.concurrent.ConcurrentHashMap<String, Person>()
+
+    /**
+     * Who these user ids are, for the list of who reacted to a message. Taken first from [seen] (the
+     * senders in the chat on screen), this account, friends and anyone looked up before; the rest are
+     * asked of the server one by one. Someone the server won't say (gone, or blocked) is left out.
+     */
+    suspend fun peopleOf(ids: Collection<String>, seen: Collection<Person> = emptyList()): Map<String, Person> {
+        seen.forEach { known.putIfAbsent(it.id, it) }
+        cloud.profile.value?.let { p -> known[p.id] = Person(p.id, p.name, p.handle, p.avatarVersion, p.badge) }
+        _friends.value?.let { f -> (f.friends + f.incoming + f.outgoing).forEach { known.putIfAbsent(it.person.id, it.person) } }
+        val missing = ids.filter { !known.containsKey(it) }.distinct()
+        if (missing.isNotEmpty()) kotlinx.coroutines.coroutineScope {
+            missing.map { id -> async { runCatching { profile(id).person }.getOrNull()?.let { known[id] = it } } }.awaitAll()
+        }
+        return ids.mapNotNull { id -> known[id]?.let { id to it } }.toMap()
+    }
 
     suspend fun addFriend(id: String): String = call("POST", "/v1/friends/$id").text("relation").orEmpty().also { runCatching { refreshFriends() } }
 

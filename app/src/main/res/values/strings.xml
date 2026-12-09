@@ -804,6 +804,9 @@
     <string name="soc_needs_update">This message needs a newer version of hidara.</string>
     <string name="soc_check_updates">Check for updates</string>
     <string name="soc_react">React</string>
+    <string name="soc_reactions_all">All %1$d</string>
+    <string name="soc_tap_to_remove">Tap to remove</string>
+    <string name="soc_someone">Someone</string>
     <string name="soc_record_voice">Record a voice message</string>
     <string name="soc_voice_cancel">Delete recording</string>
     <string name="soc_voice_send">Send voice message</string>

@@ -5,6 +5,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.withLink
@@ -189,9 +192,9 @@ fun ReactionPicker(current: String?, onPick: (String) -> Unit) {
     }
 }
 
-/** Under a bubble: each reaction with how many chose it; tap one to add or take back your own. */
+/** Under a bubble: each reaction with how many chose it; tap one to see who reacted, as WhatsApp does. */
 @Composable
-fun ReactionChips(reactions: Map<String, String>, me: String?, mine: Boolean, onToggle: (String) -> Unit) {
+fun ReactionChips(reactions: Map<String, String>, me: String?, mine: Boolean, onOpen: (String) -> Unit) {
     if (reactions.isEmpty()) return
     val counts = reactions.values.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
     val chosen = me?.let { reactions[it] }
@@ -203,7 +206,7 @@ fun ReactionChips(reactions: Map<String, String>, me: String?, mine: Boolean, on
             Row(
                 Modifier.clip(CircleShape).background(hidara.bg2)
                     .then(if (emoji == chosen) Modifier.border(1.dp, hidara.accent, CircleShape) else Modifier)
-                    .bounceClick(scale = 0.9f) { onToggle(emoji) }.padding(horizontal = 7.dp, vertical = 2.dp),
+                    .bounceClick(scale = 0.9f) { onOpen(emoji) }.padding(horizontal = 7.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(emoji, fontSize = 14.sp)
@@ -211,6 +214,106 @@ fun ReactionChips(reactions: Map<String, String>, me: String?, mine: Boolean, on
             }
         }
     }
+}
+
+/**
+ * Who reacted to a message, as WhatsApp shows it: "All" and each emoji along the top, then each person
+ * with the emoji they chose. This person comes first, as "You", and tapping that row takes the reaction
+ * back; tapping anyone else opens their profile.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun ReactionsSheet(
+    reactions: Map<String, String>,
+    me: String?,
+    seen: List<Person>,
+    start: String?,
+    canReact: Boolean,
+    onReact: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val graph = androidx.compose.ui.platform.LocalContext.current.graph
+    val nav = com.nimaa.hidara.ui.LocalNav.current
+    var filter by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(start) }
+    var people by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Map<String, Person>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(reactions.keys) {
+        people = runCatching { graph.social.peopleOf(reactions.keys, seen) }.getOrDefault(emptyMap())
+    }
+    // Close when the last reaction goes (taken back here, or elsewhere while it's open)
+    if (reactions.isEmpty()) {
+        androidx.compose.runtime.LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
+    val counts = reactions.values.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
+    // An emoji no one has any more shows everyone again
+    val active = filter?.takeIf { f -> counts.any { it.key == f } }
+    val rows = reactions.entries
+        .filter { active == null || it.value == active }
+        .sortedWith(compareBy({ it.key != me }, { people?.get(it.key)?.name?.lowercase() ?: "\uFFFF" }))
+    val someone = stringResource(R.string.soc_someone)
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss, containerColor = hidara.bg0,
+        dragHandle = { com.nimaa.hidara.ui.components.SheetGrabber() },
+    ) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+            // All, then each emoji with how many chose it
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FilterTab(stringResource(R.string.soc_reactions_all, reactions.size), active == null) { filter = null }
+                for ((emoji, n) in counts) FilterTab("$emoji $n", active == emoji) { filter = emoji }
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+            if (people == null) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    color = hidara.accent, strokeWidth = 2.dp,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(24.dp).size(24.dp),
+                )
+            } else androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+                items(rows.size, key = { rows[it].key }) { i ->
+                    val (id, emoji) = rows[i]
+                    val isMe = id == me
+                    val person = people?.get(id) ?: Person(id, someone, null, 0, null)
+                    Row(
+                        Modifier.fillMaxWidth().bounceClick(scale = 0.98f) {
+                            when {
+                                isMe -> if (canReact) onReact(emoji)
+                                !person.isHidara && people?.containsKey(id) == true -> { onDismiss(); nav.person(id) }
+                            }
+                        }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PersonAvatar(person, 40.dp)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(
+                                if (isMe) stringResource(R.string.soc_you) else person.name,
+                                style = MaterialTheme.typography.titleSmall, color = hidara.fg0, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            val sub = when {
+                                isMe && canReact -> stringResource(R.string.soc_tap_to_remove)
+                                else -> person.handle?.let { "@$it" }
+                            }
+                            sub?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = hidara.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                        Text(emoji, fontSize = 22.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        label, style = MaterialTheme.typography.labelLarge,
+        color = if (selected) hidara.accent else hidara.fg1,
+        modifier = Modifier.clip(CircleShape)
+            .background(if (selected) hidara.accent.copy(alpha = 0.16f) else hidara.bg2)
+            .bounceClick(scale = 0.95f, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
 }
 
 @Composable

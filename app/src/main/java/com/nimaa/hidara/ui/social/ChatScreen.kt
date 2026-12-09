@@ -503,6 +503,7 @@ private fun ChatView(
                             canReact = !m.pending && !m.failed && !m.id.startsWith(Social.LOCAL),
                             myHandle = myHandle,
                             onReact = { e -> scope.launch { social.react(m, e) } },
+                            seen = { messages.map { it.from }.distinctBy { it.id } },
                         )
                     }
                 }
@@ -641,6 +642,7 @@ private fun Bubble(
     canReact: Boolean = false,
     myHandle: String? = null,
     onReact: (String) -> Unit = {},
+    seen: () -> List<Person> = { emptyList() },
 ) {
     val graph = LocalContext.current.graph
     val nav = LocalNav.current
@@ -648,6 +650,8 @@ private fun Bubble(
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var menu by remember { mutableStateOf(false) }
+    // Who reacted: the emoji the sheet opens on, or "" for all of them; null while it's closed
+    var reacted by remember { mutableStateOf<String?>(null) }
     val copied = stringResource(R.string.soc_copied)
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -792,7 +796,13 @@ private fun Bubble(
                     })
                 }
             }
-            ReactionChips(m.reactions, me, mine) { if (canReact) onReact(it) }
+            ReactionChips(m.reactions, me, mine) { reacted = it }
+            reacted?.let { start ->
+                ReactionsSheet(
+                    m.reactions, me, seen = remember(m.id) { seen() }, start = start.ifEmpty { null },
+                    canReact = canReact, onReact = onReact, onDismiss = { reacted = null },
+                )
+            }
             // When it was sent, and how long the server keeps it
             val age = System.currentTimeMillis() - m.at
             val line = when {
