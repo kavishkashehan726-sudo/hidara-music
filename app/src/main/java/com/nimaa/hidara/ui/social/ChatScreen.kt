@@ -311,6 +311,29 @@ private fun ChatView(
     var notice by remember { mutableStateOf(!social.chatNoticeSeen) }
     var reporting by remember { mutableStateOf<ChatMessage?>(null) }
     var replying by remember { mutableStateOf<Quote?>(null) }
+    // A message of this person's being changed in the box, while its few minutes last
+    var editing by remember { mutableStateOf<ChatMessage?>(null) }
+    val canEdit by social.canEdit.collectAsState()
+    val tooLate = stringResource(R.string.soc_edit_too_late)
+    var editLeft by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(editing?.id) {
+        val m = editing ?: return@LaunchedEffect
+        while (true) {
+            editLeft = m.at + Social.EDIT_MS - System.currentTimeMillis()
+            if (editLeft <= 0) {
+                // Time's up: the box goes back to a new message, and says why
+                editing = null
+                text = ""
+                refused = tooLate
+                break
+            }
+            delay(1_000)
+        }
+    }
+    fun stopEditing() {
+        editing = null
+        text = ""
+    }
     var flash by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(flash) {
         if (flash != null) {
@@ -491,7 +514,10 @@ private fun ChatView(
                             me = me,
                             flashing = flash == m.id,
                             canReply = !readOnly && !m.pending && !m.failed && !m.id.startsWith(Social.LOCAL),
-                            onReply = { replying = Quote.of(m) },
+                            onReply = {
+                                if (editing != null) stopEditing()
+                                replying = Quote.of(m)
+                            },
                             onQuote = { id ->
                                 val at = rows.indexOfFirst { it is Row.Msg && it.m.id == id }
                                 if (at >= 0) {
@@ -503,6 +529,14 @@ private fun ChatView(
                             canReact = !m.pending && !m.failed && !m.id.startsWith(Social.LOCAL),
                             myHandle = myHandle,
                             onReact = { e -> scope.launch { social.react(m, e) } },
+                            canEdit = canEdit && !readOnly,
+                            onEdit = {
+                                replying = null
+                                editing = m
+                                text = m.body
+                                caret = androidx.compose.ui.text.TextRange(m.body.length)
+                                composing = null
+                            },
                         )
                     }
                 }
@@ -529,6 +563,7 @@ private fun ChatView(
             }
             val quoting = replying
             if (quoting != null && !readOnly) ReplyBar(quoting, mine = quoting.fromId == me) { replying = null }
+            editing?.let { m -> if (!readOnly) EditBar(m.body, editLeft) { stopEditing() } }
             if (readOnly) {
                 Box(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(22.dp)).background(hidara.bg1)
@@ -536,11 +571,11 @@ private fun ChatView(
                         .padding(14.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text(readOnlyText ?: stringResource(R.string.soc_readonly), style = MaterialTheme.typography.labelLarge, color = if (onReadOnlyClick != null) hidara.accent else hidara.fg2) }
-            } else if (recording) {
+            } else if (recording && editing == null) {
                 RecordingBar(recElapsed, onCancel = { recording = false; recorder.cancel() }, onSend = { sendRecording() })
             } else {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
-                    Icon(
+                    if (editing == null) Icon(
                         painterResource(R.drawable.ph_music_notes_fill), stringResource(R.string.soc_share_song), tint = hidara.fg1,
                         modifier = Modifier.size(46.dp).clip(CircleShape).bounceClick {
                             val song = playing?.takeIf { !it.isLocalFile }
@@ -580,7 +615,20 @@ private fun ChatView(
                         modifier = Modifier.weight(1f),
                     )
                     val canSend = text.isNotBlank()
-                    if (!canSend) MicButton { startRecording() } else Icon(
+                    val edited = editing
+                    if (edited != null) Icon(
+                        painterResource(R.drawable.ph_check), stringResource(R.string.soc_edit_save), tint = if (canSend) Color.White else hidara.fg3,
+                        modifier = Modifier.padding(start = 6.dp).size(46.dp).clip(CircleShape).background(if (canSend) hidara.accent else hidara.bg1)
+                            .bounceClick(enabled = canSend) {
+                                refused = null
+                                when {
+                                    // Past the three minutes: not sent, and the box says so
+                                    !edited.editableBy(me) -> refused = tooLate
+                                    text.trim() == edited.body || social.edit(edited, text) -> stopEditing()
+                                    else -> scope.launch { toast.showSnackbar(context.getString(R.string.soc_not_connected)) }
+                                }
+                            }.padding(12.dp),
+                    ) else if (!canSend) MicButton { startRecording() } else Icon(
                         painterResource(R.drawable.ph_paper_plane_right_fill), stringResource(R.string.soc_report_send), tint = if (canSend) Color.White else hidara.fg3,
                         modifier = Modifier.padding(start = 6.dp).size(46.dp).clip(CircleShape).background(if (canSend) hidara.accent else hidara.bg1)
                             .bounceClick(enabled = canSend) {
@@ -641,6 +689,9 @@ private fun Bubble(
     canReact: Boolean = false,
     myHandle: String? = null,
     onReact: (String) -> Unit = {},
+    /** The server takes edits; whether this one still can be is checked as the menu opens. */
+    canEdit: Boolean = false,
+    onEdit: () -> Unit = {},
 ) {
     val graph = LocalContext.current.graph
     val nav = LocalNav.current
@@ -778,6 +829,11 @@ private fun Bubble(
                         clipboard.setText(AnnotatedString(m.body))
                         scope.launch { toast.showSnackbar(copied) }
                     })
+                    // Only for the first three minutes after sending; after that the option is gone
+                    if (canEdit && m.editableBy(me)) DropdownMenuItem(text = { Text(stringResource(R.string.soc_edit)) }, onClick = {
+                        menu = false
+                        if (m.editableBy(me)) onEdit()
+                    })
                     if (mine && !m.failed && !m.pending) DropdownMenuItem(text = { Text(stringResource(R.string.soc_unsend)) }, onClick = {
                         menu = false
                         graph.social.unsend(m)
@@ -806,6 +862,11 @@ private fun Bubble(
                 }
                 grouped -> null
                 else -> DateUtils.formatDateTime(LocalContext.current, m.at, DateUtils.FORMAT_SHOW_TIME)
+            }.let { base ->
+                // Changed after sending: said quietly beside the time, as other chat apps do
+                if (m.editedAt == null || m.pending || m.failed) base
+                else if (base == null) stringResource(R.string.soc_edited)
+                else base + " · " + stringResource(R.string.soc_edited)
             }
             line?.let {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = if (m.failed) hidara.danger else hidara.fg3, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
@@ -870,6 +931,30 @@ private fun ReplyBar(q: Quote, mine: Boolean, onCancel: () -> Unit) {
         }
         Icon(
             painterResource(R.drawable.ph_x), stringResource(R.string.soc_reply_cancel), tint = hidara.fg2,
+            modifier = Modifier.size(40.dp).clip(CircleShape).bounceClick(onClick = onCancel).padding(11.dp),
+        )
+    }
+}
+
+/** Over the box while changing a sent message: what it said, the time left to change it, and a way out. */
+@Composable
+private fun EditBar(original: String, leftMs: Long, onCancel: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 6.dp).height(IntrinsicSize.Min).clip(RoundedCornerShape(12.dp)).background(hidara.bg1),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(hidara.accent))
+        Icon(painterResource(R.drawable.ph_pencil_simple), null, tint = hidara.accent, modifier = Modifier.padding(start = 10.dp).size(18.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 8.dp)) {
+            val secs = (leftMs.coerceAtLeast(0) + 999) / 1000
+            Text(
+                stringResource(R.string.soc_editing, secs / 60, secs % 60),
+                style = MaterialTheme.typography.labelMedium, color = hidara.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(original, style = MaterialTheme.typography.bodySmall, color = hidara.fg1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(
+            painterResource(R.drawable.ph_x), stringResource(R.string.soc_edit_cancel), tint = hidara.fg2,
             modifier = Modifier.size(40.dp).clip(CircleShape).bounceClick(onClick = onCancel).padding(11.dp),
         )
     }

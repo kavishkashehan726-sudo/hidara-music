@@ -48,6 +48,8 @@ data class ChatEntity(
     @androidx.room.ColumnInfo(defaultValue = "0") val voiceMs: Long = 0,
     /** Photos and a link card on a post from hidara, as JSON ({images, link}), or null. */
     val attach: String? = null,
+    /** When its sender last changed the words, or null when they never did. */
+    val editedAt: Long? = null,
 ) {
     companion object {
         const val SENT = 0
@@ -131,9 +133,13 @@ interface ChatDao {
 
     @Query("UPDATE chat SET reactions = :reactions WHERE owner = :owner AND id = :id")
     suspend fun setReactions(owner: String, id: String, reactions: String?)
+
+    /** New words for a message its sender changed (and who they mention now). */
+    @Query("UPDATE chat SET body = :body, mentions = :mentions, editedAt = :editedAt WHERE owner = :owner AND id = :id")
+    suspend fun edit(owner: String, id: String, body: String, mentions: String?, editedAt: Long)
 }
 
-@Database(entities = [ChatEntity::class, ChatReadEntity::class], version = 4, exportSchema = true)
+@Database(entities = [ChatEntity::class, ChatReadEntity::class], version = 5, exportSchema = true)
 abstract class SocialDb : RoomDatabase() {
     abstract fun chat(): ChatDao
 
@@ -162,7 +168,14 @@ abstract class SocialDb : RoomDatabase() {
             }
         }
 
+        /** 5: messages changed by their sender after sending. */
+        private val EDITS = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE chat ADD COLUMN editedAt INTEGER")
+            }
+        }
+
         fun open(context: Context): SocialDb =
-            Room.databaseBuilder(context, SocialDb::class.java, "social.db").addMigrations(QUOTES, VOICES, ATTACH).build()
+            Room.databaseBuilder(context, SocialDb::class.java, "social.db").addMigrations(QUOTES, VOICES, ATTACH, EDITS).build()
     }
 }

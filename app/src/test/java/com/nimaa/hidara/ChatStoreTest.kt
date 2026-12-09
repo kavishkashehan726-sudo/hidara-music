@@ -4,13 +4,18 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.nimaa.hidara.data.social.ChatEntity
+import com.nimaa.hidara.data.social.ChatMessage
+import com.nimaa.hidara.data.social.Person
+import com.nimaa.hidara.data.social.Social
 import com.nimaa.hidara.data.social.ChatReadEntity
 import com.nimaa.hidara.data.social.SocialDb
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,5 +76,28 @@ class ChatStoreTest {
         // A message still sending doesn't count as seen from the server
         assertEquals(100L, chat.latestPrivate(me))
         assertEquals(2, chat.count(me, dm))
+    }
+
+    @Test
+    fun anEditChangesTheWordsAndMarksTheMessage() = runTest {
+        val chat = db.chat()
+        chat.upsert(listOf(msg("1", dm, me, 100, "helo")))
+        chat.edit(me, "1", "hello", null, 150)
+        val saved = chat.get(me, "1")!!
+        assertEquals("hello", saved.body)
+        assertEquals(150L, saved.editedAt)
+    }
+
+    @Test
+    fun onlyYourOwnMessageCanBeEditedAndOnlyForThreeMinutes() {
+        fun sent(from: String, at: Long) = ChatMessage(
+            "m1", dm, Person(from, "", null, 0, null), "text", "hi", null, null, at, ChatEntity.SENT, null,
+        )
+        val at = 1_000_000L
+        assertTrue(sent(me, at).editableBy(me, now = at + 1_000))
+        assertTrue(sent(me, at).editableBy(me, now = at + Social.EDIT_MS - 1))
+        assertFalse(sent(me, at).editableBy(me, now = at + Social.EDIT_MS))
+        assertFalse(sent(maya, at).editableBy(me, now = at + 1_000))
+        assertFalse(sent(me, at).copy(id = Social.LOCAL + "x", state = ChatEntity.SENDING).editableBy(me, now = at + 1_000))
     }
 }

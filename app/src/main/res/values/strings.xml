@@ -759,6 +759,12 @@
     <string name="soc_sending">Sending…</string>
     <string name="soc_failed_retry">Not sent. Tap to try again.</string>
     <string name="soc_unsend">Unsend</string>
+    <string name="soc_edit">Edit</string>
+    <string name="soc_edit_save">Save edit</string>
+    <string name="soc_edit_cancel">Cancel edit</string>
+    <string name="soc_editing">Editing message · %1$d:%2$02d left</string>
+    <string name="soc_edited">edited</string>
+    <string name="soc_edit_too_late">Messages can only be edited for 3 minutes after sending.</string>
     <string name="soc_copy">Copy text</string>
     <string name="soc_copied">Copied.</string>
     <string name="soc_discard">Delete</string>

@@ -145,9 +145,19 @@ data class ChatMessage(
     val mentionAll: Boolean = false,
     val voice: Voice? = null,
     val attach: Attach? = null,
+    /** When its sender last changed the words; null when never. */
+    val editedAt: Long? = null,
 ) {
     val pending: Boolean get() = state == ChatEntity.SENDING
     val failed: Boolean get() = state == ChatEntity.FAILED
+
+    /**
+     * Whether [me] may still change the words: their own sent text message, within
+     * [Social.EDIT_MS] of sending. The server holds everyone to the same window.
+     */
+    fun editableBy(me: String?, now: Long = System.currentTimeMillis()): Boolean =
+        me != null && from.id == me && !pending && !failed && !id.startsWith(Social.LOCAL) &&
+            body.isNotEmpty() && voice == null && kind in setOf("text", "song") && now - at < Social.EDIT_MS
 }
 
 /**
@@ -222,6 +232,10 @@ class Social(
 
     private val me: String? get() = cloud.profile.value?.id
 
+    private val _canEdit = MutableStateFlow(false)
+    /** The server takes edits to sent messages (it says so when the live connection opens). */
+    val canEdit: StateFlow<Boolean> = _canEdit.asStateFlow()
+
     init {
         // Connected while it's useful: signed in with a handle, and hidara on screen or playing
         scope.launch {
@@ -265,6 +279,7 @@ class Social(
     private suspend fun onEvent(e: JsonObject) {
         when (e.text("t")) {
             "hello" -> {
+                _canEdit.value = (e["edit"] as? JsonPrimitive)?.booleanOrNull == true
                 _presence.value = e["online"].array().mapNotNull { (it as? JsonObject)?.let(::presenceOf) }.associateBy { it.uid }
                 sendNowPlaying(playing.value, isPlaying.value)
                 scope.launch { runCatching { refreshFriends() } }
@@ -312,6 +327,13 @@ class Social(
                 }
             }
             "deleted" -> me?.let { chat.delete(it, e.text("id") ?: return) }
+            // Its sender changed the words (within the first few minutes): everyone sees the new ones
+            "edited" -> me?.let { owner ->
+                chat.edit(
+                    owner, e.text("id") ?: return, e.text("body") ?: return,
+                    (e["mentions"] as? JsonObject)?.toString(), e.long("editedAt") ?: System.currentTimeMillis(),
+                )
+            }
             "read" -> readElsewhere(e.text("conv") ?: return, e.long("at") ?: return)
             "react" -> me?.let { owner ->
                 val reactions = e["reactions"] as? JsonObject
@@ -566,6 +588,17 @@ class Social(
 
     suspend fun discard(message: ChatMessage) {
         me?.let { chat.delete(it, message.id) }
+    }
+
+    /**
+     * Changes the words of a message this person sent, for everyone, while it's within
+     * [EDIT_MS] of sending. The new words show once the server passes them on (to this
+     * phone too), so a refused edit never shows. False when it can't be sent at all.
+     */
+    fun edit(message: ChatMessage, body: String): Boolean {
+        val text = body.trim().take(1000)
+        if (!_canEdit.value || !message.editableBy(me) || text.isEmpty() || text == message.body) return false
+        return live.send(buildJsonObject { put("t", "edit"); put("id", message.id); put("body", text) })
     }
 
     /** Takes back a message this person sent, for everyone. */
@@ -867,6 +900,7 @@ class Social(
             voiceKey = (m["voice"] as? JsonObject)?.text("key"),
             voiceMs = (m["voice"] as? JsonObject)?.long("ms") ?: 0,
             attach = (m["attach"] as? JsonObject)?.toString(),
+            editedAt = m.long("editedAt"),
         )
     }
 
@@ -891,6 +925,7 @@ class Social(
         mentionAll = e.mentions?.contains("\"all\":true") == true,
         voice = e.voiceKey?.let { Voice(it, e.voiceMs) },
         attach = e.attach?.let { attachOf(it) },
+        editedAt = e.editedAt,
     )
 
     private fun attachOf(json: String): Attach? = runCatching {
@@ -921,6 +956,8 @@ class Social(
 
     companion object {
         const val LOCAL = "local:"
+        /** How long after sending a message can still be edited: three minutes. */
+        const val EDIT_MS = 3 * 60_000L
         /** How long "typing…" shows after the last sign of it. */
         const val TYPING_MS = 6_000L
         private const val SEP = "\u001F"

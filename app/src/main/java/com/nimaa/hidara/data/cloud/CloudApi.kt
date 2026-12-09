@@ -186,8 +186,8 @@ class CloudApi(http: OkHttpClient) {
     companion object {
         val BASE: String = com.nimaa.hidara.BuildConfig.CLOUD_BASE
 
-        /** The chat features this app knows (2: voice messages, reactions, mentions); the server gives older apps what they can show. */
-        const val CHAT_VERSION = 3
+        /** The chat features this app knows (2: voice messages, reactions, mentions; 4: editing sent messages); the server gives older apps what they can show. */
+        const val CHAT_VERSION = 4
         private val JSON = "application/json".toMediaType()
 
         fun parseProfile(user: JsonObject): Profile {
