@@ -97,6 +97,7 @@ import com.nimaa.hidara.data.social.ChatMessage
 import com.nimaa.hidara.data.social.Person
 import com.nimaa.hidara.data.social.Social
 import com.nimaa.hidara.graph
+import com.nimaa.hidara.data.cloud.CloudException
 import com.nimaa.hidara.ui.LocalNav
 import com.nimaa.hidara.ui.components.Cover
 import com.nimaa.hidara.ui.components.LocalBottomInset
@@ -162,7 +163,11 @@ fun ChannelScreen(channelId: String) {
     val community by social.community.collectAsState()
     val unread by social.unread.collectAsState(emptyMap())
     val typingMap by social.channelTyping.collectAsState()
-    LaunchedEffect(Unit) { if (community == null) runCatching { social.refreshCommunity() } }
+    val toast = LocalToast.current
+    val offline = stringResource(R.string.acc_offline)
+    val cantJoin = stringResource(R.string.soc_community_banned)
+    // Membership can change on the server while this phone holds an old copy: check it every time
+    LaunchedEffect(Unit) { runCatching { social.refreshCommunity() } }
     var current by rememberSaveable(channelId) { mutableStateOf(channelId) }
     val strip = rememberLazyListState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -191,8 +196,19 @@ fun ChannelScreen(channelId: String) {
             online = false,
             channel = true,
             readOnly = channel?.readOnly == true || community?.member == false,
-            readOnlyText = if (community?.member == false) stringResource(R.string.soc_community_join) else stringResource(R.string.soc_readonly),
-            onReadOnlyClick = if (community?.member == false) ({ scope.launch { runCatching { social.joinCommunity() } } }) else null,
+            readOnlyText = when {
+                community?.banned == true -> cantJoin
+                community?.member == false -> stringResource(R.string.soc_community_join)
+                else -> stringResource(R.string.soc_readonly)
+            },
+            onReadOnlyClick = if (community?.member == false) ({
+                scope.launch {
+                    // Say why a join didn't take, instead of a button that does nothing
+                    runCatching { social.joinCommunity() }
+                        .onSuccess { if (social.community.value?.member != true) toast.showSnackbar(cantJoin) }
+                        .onFailure { toast.showSnackbar((it as? CloudException)?.message ?: offline) }
+                }
+            }) else null,
             hint = if (current == "bug-reports") stringResource(R.string.soc_chat_bug_hint) else null,
             onTyping = if (member && channel?.readOnly != true) ({ social.typingIn(current) }) else null,
             typingNames = typists.map { it.name },
